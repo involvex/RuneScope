@@ -218,6 +218,34 @@ mod tests {
         assert!(rt.find("settings").is_some());
         assert!(rt.find("token").is_some());
     }
+
+    #[test]
+    fn watchlist_unwatch_removes_item() {
+        use model::{Kind, Row};
+        let mut state = State::default();
+        state.watch = vec![Row {
+            kind: Kind::Github,
+            key: "gh:a/b".into(),
+            title: "a/b".into(),
+            meta: String::new(),
+            body: String::new(),
+            url: String::new(),
+            stars: 3,
+            date: "2026-01-01".into(),
+        }];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("nav-watch").expect("watchlist nav");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.nav, 1);
+        let (x, y) = rt.find("unwatch-gh:a/b").expect("unwatch control");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.watch.is_empty());
+    }
 }
 
 #[cfg(target_os = "android")]

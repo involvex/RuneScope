@@ -1,7 +1,7 @@
 //! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
 
 use crate::http::Cache;
-use crate::model::{Kind, PRESETS, Row, SortMode, github_sort_param};
+use crate::model::{Kind, PRESETS, Row, SortMode, github_sort_param, merge_kept};
 use crate::store;
 use crate::{github, npm};
 
@@ -98,7 +98,7 @@ fn refresh(dir: &std::path::Path, items: Vec<Row>, token_field: &str) -> Outcome
             Kind::Npm => npm::package(&mut cache, &row.key),
         };
         match next {
-            Ok(updated) => watch.push(updated),
+            Ok(updated) => watch.push(merge_kept(&row, updated)),
             Err(err) if err.contains("rate limit") => {
                 stopped = Some(err);
                 watch.push(row);
@@ -129,8 +129,9 @@ fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
     let _ = cache.save(&store::cache_path(dir));
     match result {
         Ok(updated) => {
-            let status = updated.meta.clone();
-            Outcome::Detail { row: updated, status }
+            let merged = merge_kept(&row, updated);
+            let status = merged.meta.clone();
+            Outcome::Detail { row: merged, status }
         }
         Err(err) => Outcome::Detail { status: err, row },
     }
