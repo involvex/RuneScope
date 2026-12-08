@@ -110,6 +110,27 @@ fn card(ink: Ink, item: &Row, bookmark: bool, watched: bool) -> El {
                 })
                 .child(text(label).font(FONT_UI).color(if watched { ink.inverse } else { ink.base })),
         );
+    } else {
+        let watch_key = key.clone();
+        line = line.child(
+            el()
+                .key(format!("unwatch-{key}"))
+                .h(28.0)
+                .px(8.0)
+                .center()
+                .radius(RADIUS)
+                .fill(ink.fill)
+                .border(1.0, ink.border)
+                .on_press(move |s: &mut State| {
+                    let Some(row) = s.watch.iter().find(|r| r.key == watch_key).cloned() else { return };
+                    let _ = toggle_watch(&mut s.watch, row);
+                    s.status = "Removed from the watchlist".into();
+                    if let Err(err) = store::save_watch(&store::data_dir(), &s.watch) {
+                        s.status = format!("Could not save watchlist: {err}");
+                    }
+                })
+                .child(text("Unwatch").font(FONT_UI).color(ink.base)),
+        );
     }
     col()
         .w_full()

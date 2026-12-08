@@ -91,6 +91,17 @@ pub fn toggle_watch(watch: &mut Vec<Row>, row: Row) -> bool {
     }
 }
 
+/// Keep discover-era stars / dates when a release or packument fetch omits them.
+pub fn merge_kept(previous: &Row, mut updated: Row) -> Row {
+    if updated.stars == 0 {
+        updated.stars = previous.stars;
+    }
+    if updated.date.is_empty() {
+        updated.date = previous.date.clone();
+    }
+    updated
+}
+
 pub fn preview(text: &str, lines: usize, max: usize) -> String {
     let mut out = String::new();
     for (i, line) in text.lines().take(lines).enumerate() {
@@ -249,5 +260,34 @@ mod tests {
         let by_name = filter_sort(&rows, SourceFilter::All, SortMode::Name);
         assert_eq!(by_name[0].title, "a");
         assert_eq!(by_name[1].title, "b/x");
+    }
+
+    #[test]
+    fn merge_kept_preserves_stars_and_empty_date() {
+        let previous = Row {
+            kind: Kind::Github,
+            key: "gh:a/b".into(),
+            title: "a/b".into(),
+            meta: "Rust · 42 stars · 2026-01-01".into(),
+            body: "desc".into(),
+            url: "https://github.com/a/b".into(),
+            stars: 42,
+            date: "2026-01-01".into(),
+        };
+        let updated = Row {
+            kind: Kind::Github,
+            key: "gh:a/b".into(),
+            title: "a/b".into(),
+            meta: "2026-03-01 · v1.0".into(),
+            body: "release notes".into(),
+            url: "https://github.com/a/b/releases/tag/v1.0".into(),
+            stars: 0,
+            date: String::new(),
+        };
+        let merged = merge_kept(&previous, updated);
+        assert_eq!(merged.stars, 42);
+        assert_eq!(merged.date, "2026-01-01");
+        assert_eq!(merged.meta, "2026-03-01 · v1.0");
+        assert_eq!(merged.body, "release notes");
     }
 }
