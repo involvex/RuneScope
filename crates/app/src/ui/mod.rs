@@ -6,7 +6,8 @@ mod settings;
 use rune::{El, ScrollSpec, Spring, TextStyle, col, el, row, text};
 use rune_kit::{Button, Kit};
 
-use crate::model::{Kind, PRESETS, Row};
+use crate::jobs::Job;
+use crate::model::{Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param};
 use crate::State;
 
 pub use list::row_list;
@@ -16,7 +17,7 @@ pub const FONT_UI: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
 pub const FONT_UI_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
 pub const FONT_MD: TextStyle = TextStyle::new(14.0, 600.0).lh(19.0).tracking(-0.05);
 pub const SPRING: Spring = Spring::new(0.28, 0.0);
-pub const RADIUS: f32 = 6.0;
+pub const RADIUS: f32 = 2.0;
 
 pub fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
@@ -46,8 +47,58 @@ pub fn chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .center()
         .radius(RADIUS)
         .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
-        .border(1.0, k.c.border_muted)
-        .on_press(move |s: &mut State| s.preset = index)
+        .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
+        .on_press(move |s: &mut State| {
+            s.preset = index;
+            s.persist_prefs();
+        })
+        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
+}
+
+fn source_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: SourceFilter) -> El {
+    el()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(RADIUS)
+        .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
+        .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
+        .on_press(move |s: &mut State| {
+            s.source = filter;
+            s.persist_prefs();
+        })
+        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
+}
+
+fn sort_chip(k: &Kit, label: &str, key: &str, selected: bool, mode: SortMode) -> El {
+    el()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(RADIUS)
+        .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
+        .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
+        .on_press(move |s: &mut State| {
+            let prev = github_sort_param(s.sort);
+            let next = github_sort_param(mode);
+            s.sort = mode;
+            s.persist_prefs();
+            if prev != next && s.nav == 0 {
+                let token_field = s.token.text.clone();
+                s.status = "Fetching…".into();
+                s.jobs.request(
+                    Job::Discover {
+                        preset: s.preset,
+                        query: s.query.text.clone(),
+                        token_field,
+                        sort: s.sort,
+                    },
+                    crate::jobs::run,
+                );
+            }
+        })
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
 
@@ -56,24 +107,48 @@ pub fn discover(s: &State, k: &Kit) -> El {
     for (i, preset) in PRESETS.iter().enumerate() {
         chips = chips.child(chip(k, preset.label, &format!("preset-{i}"), s.preset == i, i));
     }
+    let filters = row()
+        .key("filters")
+        .gap(6.0)
+        .w_full()
+        .child(source_chip(k, "All", "source-all", s.source == SourceFilter::All, SourceFilter::All))
+        .child(source_chip(k, "GitHub", "source-github", s.source == SourceFilter::Github, SourceFilter::Github))
+        .child(source_chip(k, "npm", "source-npm", s.source == SourceFilter::Npm, SourceFilter::Npm))
+        .child(el().w(12.0).h(1.0))
+        .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated))
+        .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars))
+        .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name));
     col()
         .w_full()
         .h_full()
         .gap(12.0)
         .child(text("Discover").font(FONT_MD).color(k.c.text_base))
-        .child(text("GitHub is sorted by recent pushes. npm search is ranked by relevance, not publish time.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("GitHub sort follows the chip. npm search stays relevance-ranked; Name sorts locally.").font(FONT_UI).color(k.c.text_muted))
         .child(chips)
-        .child(row_list(s, k, &s.rows, true))
+        .child(filters)
+        .child(row_list(s, k, true))
 }
 
 pub fn watchlist(s: &State, k: &Kit) -> El {
+    let filters = row()
+        .key("watch-filters")
+        .gap(6.0)
+        .w_full()
+        .child(source_chip(k, "All", "source-all", s.source == SourceFilter::All, SourceFilter::All))
+        .child(source_chip(k, "GitHub", "source-github", s.source == SourceFilter::Github, SourceFilter::Github))
+        .child(source_chip(k, "npm", "source-npm", s.source == SourceFilter::Npm, SourceFilter::Npm))
+        .child(el().w(12.0).h(1.0))
+        .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated))
+        .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars))
+        .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name));
     col()
         .w_full()
         .h_full()
         .gap(12.0)
         .child(text("Watchlist").font(FONT_MD).color(k.c.text_base))
         .child(text("Refresh loads GitHub releases and npm dist-tags. A repo with only tags says so.").font(FONT_UI).color(k.c.text_muted))
-        .child(row_list(s, k, &s.watch, false))
+        .child(filters)
+        .child(row_list(s, k, false))
 }
 
 pub fn detail(s: &State, k: &Kit, compact: bool) -> El {
@@ -136,7 +211,7 @@ pub fn tab(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El 
         .center()
         .radius(RADIUS)
         .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
-        .border(1.0, k.c.border_muted)
+        .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
         .on_press(move |s: &mut State| {
             s.nav = index;
             s.show_detail = false;

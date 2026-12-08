@@ -15,7 +15,7 @@ fn titlebar_h() -> f32 {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let k = rune_theme_opencode::kit(true);
+    let k = crate::theme::kit();
     let [top, right, bottom, left] = cx.safe_area();
     let bottom_pad = bottom.max(cx.keyboard_inset());
     let compact = cx.touch_controls();
@@ -49,7 +49,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                     let job = if s.nav == 1 {
                         Job::RefreshWatch { items: s.watch.clone(), token_field }
                     } else {
-                        Job::Discover { preset: s.preset, query: s.query.text.clone(), token_field }
+                        Job::Discover {
+                            preset: s.preset,
+                            query: s.query.text.clone(),
+                            token_field,
+                            sort: s.sort,
+                        }
                     };
                     s.status = "Fetching…".into();
                     s.jobs.request(job, crate::jobs::run);

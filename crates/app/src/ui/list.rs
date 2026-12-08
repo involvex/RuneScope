@@ -12,11 +12,13 @@ struct Ink {
     accent: Color,
     muted: Color,
     base: Color,
+    inverse: Color,
     border: Color,
     fill: Color,
 }
 
-pub fn row_list(_s: &State, k: &rune_kit::Kit, rows: &[Row], bookmark: bool) -> El {
+pub fn row_list(s: &State, k: &rune_kit::Kit, bookmark: bool) -> El {
+    let rows = visible(s, bookmark);
     if rows.is_empty() {
         return col()
             .key("list")
@@ -29,6 +31,7 @@ pub fn row_list(_s: &State, k: &rune_kit::Kit, rows: &[Row], bookmark: bool) -> 
         accent: k.c.bg_accent,
         muted: k.c.text_muted,
         base: k.c.text_base,
+        inverse: k.c.text_inverse,
         border: k.c.border_muted,
         fill: k.c.layer_01,
     };
@@ -43,9 +46,9 @@ pub fn row_list(_s: &State, k: &rune_kit::Kit, rows: &[Row], bookmark: bool) -> 
             col().w_full().growth(GrowthSpec::default()).gap(8.0).virtual_rows(
                 count,
                 96.0,
-                move |s: &State, i| source(s, bookmark)[i].key.as_str().into(),
+                move |s: &State, i| visible(s, bookmark)[i].key.clone().into(),
                 move |s: &State, i| {
-                    let row = &source(s, bookmark)[i];
+                    let row = &visible(s, bookmark)[i];
                     let watched = s.watch.iter().any(|w| w.key == row.key);
                     card(ink, row, bookmark, watched)
                 },
@@ -53,8 +56,8 @@ pub fn row_list(_s: &State, k: &rune_kit::Kit, rows: &[Row], bookmark: bool) -> 
         )
 }
 
-fn source(s: &State, bookmark: bool) -> &[Row] {
-    if bookmark { &s.rows } else { &s.watch }
+fn visible(s: &State, bookmark: bool) -> Vec<Row> {
+    if bookmark { s.visible_rows() } else { s.visible_watch() }
 }
 
 fn card(ink: Ink, item: &Row, bookmark: bool, watched: bool) -> El {
@@ -96,6 +99,7 @@ fn card(ink: Ink, item: &Row, bookmark: bool, watched: bool) -> El {
                 .center()
                 .radius(RADIUS)
                 .fill(if watched { ink.accent } else { ink.fill })
+                .border(1.0, if watched { ink.accent } else { ink.border })
                 .on_press(move |s: &mut State| {
                     let Some(row) = s.rows.iter().find(|r| r.key == watch_key).cloned() else { return };
                     let now = toggle_watch(&mut s.watch, row);
@@ -104,7 +108,7 @@ fn card(ink: Ink, item: &Row, bookmark: bool, watched: bool) -> El {
                         s.status = format!("Could not save watchlist: {err}");
                     }
                 })
-                .child(text(label).font(FONT_UI).color(if watched { ink.fill } else { ink.base })),
+                .child(text(label).font(FONT_UI).color(if watched { ink.inverse } else { ink.base })),
         );
     }
     col()

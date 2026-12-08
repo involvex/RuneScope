@@ -29,7 +29,13 @@ struct GhRelease {
     html_url: String,
 }
 
-pub fn search(cache: &mut Cache, token: &str, qualifiers: &str, extra: &str) -> Result<Vec<Row>, String> {
+pub fn search(
+    cache: &mut Cache,
+    token: &str,
+    qualifiers: &str,
+    extra: &str,
+    sort: &str,
+) -> Result<Vec<Row>, String> {
     let mut q = qualifiers.trim().to_string();
     let extra = extra.trim();
     if !extra.is_empty() {
@@ -38,8 +44,9 @@ pub fn search(cache: &mut Cache, token: &str, qualifiers: &str, extra: &str) -> 
     }
     q.push_str(" pushed:>=");
     q.push_str(&days_ago(14));
+    let sort = if sort == "stars" { "stars" } else { "updated" };
     let url = format!(
-        "https://api.github.com/search/repositories?q={}&sort=updated&order=desc&per_page=20",
+        "https://api.github.com/search/repositories?q={}&sort={sort}&order=desc&per_page=20",
         form_encode(&q)
     );
     let fetched = get(&agent(), cache, &url, &gh_headers(token)).map_err(|e| e.to_string())?;
@@ -71,9 +78,11 @@ pub fn parse_release(key: &str, body: &str) -> Result<Row, String> {
         kind: Kind::Github,
         key: key.to_string(),
         title,
-        meta: format!("{} · {name}", if when.is_empty() { rel.tag_name.clone() } else { when }),
+        meta: format!("{} · {name}", if when.is_empty() { rel.tag_name.clone() } else { when.clone() }),
         body: preview(rel.body.as_deref().unwrap_or(""), 12, 480),
         url: rel.html_url,
+        stars: 0,
+        date: when,
     })
 }
 
@@ -87,6 +96,8 @@ fn repo_row(repo: GhRepo) -> Row {
         meta: format!("{lang} · {} stars · {when}", repo.stargazers_count),
         body: repo.description.unwrap_or_default(),
         url: repo.html_url,
+        stars: repo.stargazers_count,
+        date: when,
     }
 }
 
@@ -98,6 +109,8 @@ fn missing_release(key: &str, owner: &str, repo: &str) -> Row {
         meta: "no GitHub release".into(),
         body: "This repo has no GitHub Release. Tags may still exist.".into(),
         url: format!("https://github.com/{owner}/{repo}"),
+        stars: 0,
+        date: String::new(),
     }
 }
 

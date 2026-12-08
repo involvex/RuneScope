@@ -15,6 +15,7 @@ hot = ["rune/hot"]
 [dependencies]
 rune = { workspace = true }
 rune-kit = { workspace = true }
+# Kept pinned with the Rune rev (workspace convention); UI uses crate::theme::kit().
 rune-theme-opencode = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -9,6 +9,24 @@ pub enum Kind {
     Npm,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceFilter {
+    #[default]
+    All,
+    Github,
+    Npm,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SortMode {
+    #[default]
+    Updated,
+    Stars,
+    Name,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
     pub kind: Kind,
@@ -17,6 +35,10 @@ pub struct Row {
     pub meta: String,
     pub body: String,
     pub url: String,
+    #[serde(default)]
+    pub stars: u64,
+    #[serde(default)]
+    pub date: String,
 }
 
 pub struct Preset {
@@ -31,6 +53,9 @@ pub const PRESETS: &[Preset] = &[
     Preset { label: "Tauri", github: "topic:tauri", npm: "keywords:tauri" },
     Preset { label: "TypeScript", github: "language:typescript", npm: "keywords:typescript" },
     Preset { label: "Bun", github: "topic:bun", npm: "keywords:bun" },
+    Preset { label: "Zig", github: "language:zig", npm: "keywords:zig" },
+    Preset { label: "Go", github: "language:go", npm: "keywords:golang" },
+    Preset { label: "Wasm", github: "topic:webassembly", npm: "keywords:wasm" },
 ];
 
 pub fn github_key(full_name: &str) -> String {
@@ -123,6 +148,35 @@ pub fn encode_npm_name(name: &str) -> String {
     name.replace('@', "%40").replace('/', "%2f")
 }
 
+pub fn matches_source(row: &Row, filter: SourceFilter) -> bool {
+    match filter {
+        SourceFilter::All => true,
+        SourceFilter::Github => row.kind == Kind::Github,
+        SourceFilter::Npm => row.kind == Kind::Npm,
+    }
+}
+
+pub fn sort_rows(rows: &mut [Row], mode: SortMode) {
+    match mode {
+        SortMode::Name => rows.sort_by(|a, b| a.title.to_ascii_lowercase().cmp(&b.title.to_ascii_lowercase())),
+        SortMode::Stars => rows.sort_by(|a, b| b.stars.cmp(&a.stars).then_with(|| b.date.cmp(&a.date))),
+        SortMode::Updated => rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.stars.cmp(&a.stars))),
+    }
+}
+
+pub fn filter_sort(rows: &[Row], filter: SourceFilter, mode: SortMode) -> Vec<Row> {
+    let mut out: Vec<Row> = rows.iter().filter(|r| matches_source(r, filter)).cloned().collect();
+    sort_rows(&mut out, mode);
+    out
+}
+
+pub fn github_sort_param(mode: SortMode) -> &'static str {
+    match mode {
+        SortMode::Stars => "stars",
+        SortMode::Updated | SortMode::Name => "updated",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +196,8 @@ mod tests {
             meta: String::new(),
             body: String::new(),
             url: "https://github.com/anoma/rune".into(),
+            stars: 0,
+            date: String::new(),
         };
         let mut watch = Vec::new();
         assert!(toggle_watch(&mut watch, row.clone()));
@@ -161,5 +217,37 @@ mod tests {
     fn preview_caps_lines() {
         let text = "a\nb\nc\nd";
         assert_eq!(preview(text, 2, 80), "a\nb");
+    }
+
+    #[test]
+    fn filter_and_name_sort() {
+        let rows = vec![
+            Row {
+                kind: Kind::Github,
+                key: "gh:b/x".into(),
+                title: "b/x".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 1,
+                date: "2026-01-01".into(),
+            },
+            Row {
+                kind: Kind::Npm,
+                key: "npm:a".into(),
+                title: "a".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 9,
+                date: "2026-02-01".into(),
+            },
+        ];
+        let only_npm = filter_sort(&rows, SourceFilter::Npm, SortMode::Name);
+        assert_eq!(only_npm.len(), 1);
+        assert_eq!(only_npm[0].key, "npm:a");
+        let by_name = filter_sort(&rows, SourceFilter::All, SortMode::Name);
+        assert_eq!(by_name[0].title, "a");
+        assert_eq!(by_name[1].title, "b/x");
     }
 }

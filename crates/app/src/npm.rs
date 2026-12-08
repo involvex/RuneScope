@@ -75,6 +75,8 @@ fn latest_only(cache: &mut Cache, key: &str, name: &str) -> Result<Row, String> 
         meta: format!("latest {} · packument too large for a date", doc.version.unwrap_or_default()),
         body: doc.description.unwrap_or_default(),
         url: format!("https://www.npmjs.com/package/{name}"),
+        stars: 0,
+        date: String::new(),
     })
 }
 
@@ -96,6 +98,8 @@ pub fn parse_packument(key: &str, body: &str) -> Result<Row, String> {
         meta: format!("latest {latest}{next} · {when} · relevance is not publish order"),
         body: preview(&doc.description.unwrap_or_default(), 8, 320),
         url: format!("https://www.npmjs.com/package/{name}"),
+        stars: 0,
+        date: when,
     })
 }
 
@@ -109,6 +113,8 @@ fn pkg_row(pkg: NpmPkg) -> Row {
         meta: format!("v{} · {when} · ranked by relevance", pkg.version),
         body: pkg.description.unwrap_or_default(),
         url,
+        stars: 0,
+        date: when,
     }
 }
 

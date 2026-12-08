@@ -6,6 +6,7 @@ mod jobs;
 mod model;
 mod npm;
 mod store;
+mod theme;
 mod ui;
 mod view;
 
@@ -18,6 +19,8 @@ pub const TITLE: &str = "RuneScope";
 pub struct State {
     pub nav: usize,
     pub preset: usize,
+    pub source: model::SourceFilter,
+    pub sort: model::SortMode,
     pub query: TextEdit,
     pub token: TextEdit,
     pub token_saved: bool,
@@ -35,6 +38,8 @@ impl Default for State {
         Self {
             nav: 0,
             preset: 0,
+            source: model::SourceFilter::All,
+            sort: model::SortMode::Updated,
             query: TextEdit::new(""),
             token: TextEdit::new(""),
             token_saved: false,
@@ -46,6 +51,27 @@ impl Default for State {
             booted: false,
             jobs: Latest::default(),
         }
+    }
+}
+
+impl State {
+    pub fn visible_rows(&self) -> Vec<model::Row> {
+        model::filter_sort(&self.rows, self.source, self.sort)
+    }
+
+    pub fn visible_watch(&self) -> Vec<model::Row> {
+        model::filter_sort(&self.watch, self.source, self.sort)
+    }
+
+    pub fn persist_prefs(&self) {
+        let _ = store::save_prefs(
+            &store::data_dir(),
+            &store::Prefs {
+                source: self.source,
+                sort: self.sort,
+                preset: self.preset,
+            },
+        );
     }
 }
 
@@ -89,6 +115,84 @@ mod tests {
         assert!(rt.find("content").is_some());
         assert!(rt.find("refresh").is_some());
         assert!(rt.find("detail").is_some());
+        assert!(rt.find("source-all").is_some());
+        assert!(rt.find("sort-updated").is_some());
+    }
+
+    #[test]
+    fn source_filter_hides_other_kinds() {
+        use model::{Kind, Row, SourceFilter};
+        let mut state = State::default();
+        state.rows = vec![
+            Row {
+                kind: Kind::Github,
+                key: "gh:a/b".into(),
+                title: "a/b".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 1,
+                date: "2026-01-01".into(),
+            },
+            Row {
+                kind: Kind::Npm,
+                key: "npm:x".into(),
+                title: "x".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 0,
+                date: "2026-02-01".into(),
+            },
+        ];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("source-npm").expect("npm source chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.source, SourceFilter::Npm);
+        let visible = rt.state.visible_rows();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].key, "npm:x");
+    }
+
+    #[test]
+    fn name_sort_orders_titles() {
+        use model::{Kind, Row, SortMode};
+        let mut state = State::default();
+        state.rows = vec![
+            Row {
+                kind: Kind::Github,
+                key: "gh:z/z".into(),
+                title: "z/z".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 9,
+                date: "2026-03-01".into(),
+            },
+            Row {
+                kind: Kind::Npm,
+                key: "npm:a".into(),
+                title: "a".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 1,
+                date: "2026-01-01".into(),
+            },
+        ];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("sort-name").expect("name sort chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.sort, SortMode::Name);
+        let visible = rt.state.visible_rows();
+        assert_eq!(visible[0].title, "a");
+        assert_eq!(visible[1].title, "z/z");
     }
 
     #[test]

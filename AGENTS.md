@@ -18,7 +18,7 @@
 ## Conventions
 
 - Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev.
-- Prefer `rune_theme_opencode::kit` semantic colors over raw hex. Dark mode: `kit(true)`.
+- Prefer `crate::theme::kit()` (Root Access AMOLED/phosphor). Keep `rune-theme-opencode` pinned in the workspace even when unused by the app.
 - Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
 - Prefer `$CARGO_TARGET_DIR` (shared store) over a local `target/` folder. Do not set `[build] target-dir` in `.cargo/config.toml`.
 
@@ -32,7 +32,7 @@
 
 ## Current work
 
-- Watchlist-first RuneScope: Discover / Watchlist / Settings shell, ETag cache, optional GitHub PAT.
+- Root Access theme, source/sort chips, adaptive caret launcher icon via xtask `aapt2 compile` + link flats.
 
 ## Skills
 

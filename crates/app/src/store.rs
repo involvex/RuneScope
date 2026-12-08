@@ -4,10 +4,20 @@ use std::path::{Path, PathBuf};
 
 use rune::credentials::{CredentialError, Credentials};
 
-use crate::model::Row;
+use crate::model::{Row, SortMode, SourceFilter};
 
 const SERVICE: &str = "dev.runescope.app";
 const ACCOUNT: &str = "github";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Prefs {
+    #[serde(default)]
+    pub source: SourceFilter,
+    #[serde(default)]
+    pub sort: SortMode,
+    #[serde(default)]
+    pub preset: usize,
+}
 
 pub fn data_dir() -> PathBuf {
     if let Some(dirs) = rune::dirs::AppDirs::new(SERVICE) {
@@ -26,6 +36,18 @@ pub fn save_watch(dir: &Path, rows: &[Row]) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let text = serde_json::to_string_pretty(rows).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("watchlist.json"), text).map_err(|e| e.to_string())
+}
+
+pub fn load_prefs(dir: &Path) -> Prefs {
+    let path = dir.join("prefs.json");
+    let Ok(text) = std::fs::read_to_string(path) else { return Prefs::default() };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+pub fn save_prefs(dir: &Path, prefs: &Prefs) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(prefs).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("prefs.json"), text).map_err(|e| e.to_string())
 }
 
 pub fn cache_path(dir: &Path) -> PathBuf {
@@ -67,7 +89,7 @@ pub fn token_present(dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Kind, Row};
+    use crate::model::{Kind, Row, SortMode, SourceFilter};
 
     #[test]
     fn watchlist_round_trip() {
@@ -80,10 +102,19 @@ mod tests {
             meta: "latest 1.0.0".into(),
             body: String::new(),
             url: "https://www.npmjs.com/package/left-pad".into(),
+            stars: 0,
+            date: String::new(),
         };
         save_watch(&dir, &[row.clone()]).unwrap();
         let loaded = load_watch(&dir);
         assert_eq!(loaded, vec![row]);
+        let prefs = Prefs {
+            source: SourceFilter::Github,
+            sort: SortMode::Stars,
+            preset: 2,
+        };
+        save_prefs(&dir, &prefs).unwrap();
+        assert_eq!(load_prefs(&dir), prefs);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

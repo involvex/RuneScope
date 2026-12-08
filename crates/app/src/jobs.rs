@@ -1,21 +1,26 @@
 //! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
 
 use crate::http::Cache;
-use crate::model::{Kind, PRESETS, Row};
+use crate::model::{Kind, PRESETS, Row, SortMode, github_sort_param};
 use crate::store;
 use crate::{github, npm};
 
 #[derive(Clone)]
 pub enum Job {
     Boot,
-    Discover { preset: usize, query: String, token_field: String },
+    Discover { preset: usize, query: String, token_field: String, sort: SortMode },
     RefreshWatch { items: Vec<Row>, token_field: String },
     Detail { row: Row, token_field: String },
     SaveToken { token: String },
 }
 
 pub enum Outcome {
-    Boot { watch: Vec<Row>, token_saved: bool, status: String },
+    Boot {
+        watch: Vec<Row>,
+        token_saved: bool,
+        status: String,
+        prefs: store::Prefs,
+    },
     Rows { rows: Vec<Row>, status: String },
     Watch { watch: Vec<Row>, status: String },
     Detail { row: Row, status: String },
@@ -28,15 +33,16 @@ pub fn run(job: Job) -> Outcome {
     match job {
         Job::Boot => {
             let watch = store::load_watch(&dir);
+            let prefs = store::load_prefs(&dir);
             let token_saved = store::token_present(&dir);
             let status = if watch.is_empty() {
                 "Watchlist is empty. Discover something and bookmark it.".into()
             } else {
                 format!("{} watched", watch.len())
             };
-            Outcome::Boot { watch, token_saved, status }
+            Outcome::Boot { watch, token_saved, status, prefs }
         }
-        Job::Discover { preset, query, token_field } => discover(&dir, preset, &query, &token_field),
+        Job::Discover { preset, query, token_field, sort } => discover(&dir, preset, &query, &token_field, sort),
         Job::RefreshWatch { items, token_field } => refresh(&dir, items, &token_field),
         Job::Detail { row, token_field } => detail(&dir, row, &token_field),
         Job::SaveToken { token } => match store::write_token(&dir, &token) {
@@ -51,13 +57,13 @@ fn token_for(dir: &std::path::Path, field: &str) -> String {
     if field.is_empty() { store::read_token(dir) } else { field.to_string() }
 }
 
-fn discover(dir: &std::path::Path, preset: usize, query: &str, token_field: &str) -> Outcome {
+fn discover(dir: &std::path::Path, preset: usize, query: &str, token_field: &str, sort: SortMode) -> Outcome {
     let preset = PRESETS.get(preset).unwrap_or(&PRESETS[0]);
     let mut cache = Cache::load(&store::cache_path(dir));
     let token = token_for(dir, token_field);
     let mut rows = Vec::new();
     let mut notes = Vec::new();
-    match github::search(&mut cache, &token, preset.github, query) {
+    match github::search(&mut cache, &token, preset.github, query, github_sort_param(sort)) {
         Ok(found) => {
             notes.push(format!("{} repos", found.len()));
             rows.extend(found);
@@ -132,10 +138,13 @@ fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
 
 pub fn apply(state: &mut crate::State, outcome: Outcome) {
     match outcome {
-        Outcome::Boot { watch, token_saved, status } => {
+        Outcome::Boot { watch, token_saved, status, prefs } => {
             state.watch = watch;
             state.token_saved = token_saved;
             state.status = status;
+            state.source = prefs.source;
+            state.sort = prefs.sort;
+            state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
         }
         Outcome::Rows { rows, status } => {
             state.rows = rows;

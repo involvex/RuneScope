@@ -172,16 +172,39 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
     let aapt2 = build_tools.join(if cfg!(windows) { "aapt2.exe" } else { "aapt2" });
     let unaligned = out.join("unaligned.apk");
     let manifest = root.join("mobile/android/AndroidManifest.xml");
-    run_cmd(
-        Command::new(&aapt2)
-            .arg("link")
-            .arg("-I")
-            .arg(&android_jar)
-            .arg("--manifest")
-            .arg(&manifest)
-            .arg("-o")
-            .arg(&unaligned),
-    )?;
+    let res_dir = root.join("mobile/android/res");
+    let compiled_res = out.join("compiled-res");
+    let _ = fs::remove_dir_all(&compiled_res);
+    fs::create_dir_all(&compiled_res).map_err(io_err)?;
+    if res_dir.is_dir() {
+        run_cmd(
+            Command::new(&aapt2)
+                .arg("compile")
+                .arg("--dir")
+                .arg(&res_dir)
+                .arg("-o")
+                .arg(&compiled_res),
+        )?;
+    }
+    let flats: Vec<PathBuf> = fs::read_dir(&compiled_res)
+        .map_err(io_err)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("flat"))
+        .collect();
+    let mut link = Command::new(&aapt2);
+    link.arg("link")
+        .arg("-I")
+        .arg(&android_jar)
+        .arg("--manifest")
+        .arg(&manifest)
+        .arg("-o")
+        .arg(&unaligned)
+        .arg("--auto-add-overlay");
+    for flat in &flats {
+        link.arg(flat);
+    }
+    run_cmd(&mut link)?;
 
     fs::copy(out.join("dex/classes.dex"), out.join("apk/classes.dex")).map_err(io_err)?;
     fs::copy(&so_path, out.join(format!("apk/lib/{abi}/{so_name}"))).map_err(io_err)?;
