@@ -1,14 +1,27 @@
-# runescope
+# RuneScope
 
-A Rune app scaffolded by `create-rune-app` (desktop + Android) using `rune-kit` and the OpenCode theme.
+Watchlist-first discovery shell for GitHub repositories and npm packages.
+Built with Rune (`create-rune-app`), `rune-kit`, and `rune_theme_opencode::kit(true)`.
+
+## What it does
+
+- **Discover:** GitHub search presets (Rust, CLI, Tauri, TypeScript, Bun) plus a free-text query. Results are sorted by recent pushes.
+- **Watchlist:** Bookmarked repos and packages. Refresh loads GitHub `/releases/latest` and npm `dist-tags` / publish times.
+- **Settings:** Optional GitHub PAT (desktop credential store; Android private file). Anonymous search is rate-limited.
+
+npm Registry search ranks by relevance, not publish time. The UI labels that clearly. A repo without GitHub Releases shows “no GitHub release” instead of failing.
 
 ## Develop (desktop)
 
+Uses the shared Cargo target from `CARGO_TARGET_DIR` when set (preferred). Do not pin a local `target-dir` in `.cargo/config.toml`.
+
 ```sh
 rune dev
+# or
+cargo run -p desktop
 ```
 
-Edit `crates/app/src/view.rs` for live updates. Struct/state or signature changes rebuild and relaunch.
+Edit `crates/app/src/view.rs` and `crates/app/src/ui/**` for live updates. Struct/state or signature changes rebuild and relaunch.
 
 ## Android
 
@@ -28,16 +41,18 @@ cargo xtask android --abi arm64-v8a
 
 Then run the printed `adb install` / `am start` commands yourself.
 
+The manifest keeps `RuneActivity` (`singleTask`, `adjustNothing`), `dev.rune.lib_name`, `RuneClipboardProvider`, and `INTERNET`.
+
 ## Verify
 
 ```sh
-rune check
 cargo test -p app
+rune check --pins-only   # when rune-cli is installed
 ```
 
 ## Rune pin
 
-Pinned to Rune `dev` revision `35244aa0bb7c`. Update `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
+Pinned to Rune revision `35244aa0bb7c`. Update `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
 
 ## Agent skills
 

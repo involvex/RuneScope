@@ -9,7 +9,7 @@
 
 ## Layout
 
-- `crates/app` — shared UI (`view.rs` is hot-patchable)
+- `crates/app` — shared UI (`view.rs` is hot-patchable; panes in `ui/`)
 - `crates/desktop` — thin native binary
 - `mobile/android` — AndroidManifest.xml
 - `xtask` — cross-platform APK packager
@@ -18,18 +18,21 @@
 ## Conventions
 
 - Keep `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry on one URL + rev.
-- Prefer `rune_theme_opencode::kit` semantic colors over raw hex.
-- Pad with `Cx::safe_area()` and `Cx::keyboard_inset()`.
+- Prefer `rune_theme_opencode::kit` semantic colors over raw hex. Dark mode: `kit(true)`.
+- Pad with `Cx::safe_area()` and `bottom.max(cx.keyboard_inset())`.
+- Prefer `$CARGO_TARGET_DIR` (shared store) over a local `target/` folder. Do not set `[build] target-dir` in `.cargo/config.toml`.
 
 ## Gotchas
 
 - Do not vendor Rune Kotlin sources; xtask fetches them for the pinned rev.
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
+- npm `/-/v1/search` is relevance, not “fresh publishes”. GitHub `/releases/latest` is 404 when a repo only has tags.
+- Network work runs on `Latest` workers (`ureq` + rustls). Never block the UI thread.
 
 ## Current work
 
-- Fresh scaffold from create-rune-app.
+- Watchlist-first RuneScope: Discover / Watchlist / Settings shell, ETag cache, optional GitHub PAT.
 
 ## Skills
 
@@ -40,4 +43,10 @@
 
 ## Learned preferences
 
+- User runs `adb install` / app launch themselves.
+- Prefer shared `CARGO_TARGET_DIR` over per-repo `target/` to save disk.
+
 ## Learned workspace facts
+
+- Repo: https://github.com/involvex/RuneScope
+- Needs Rust nightly (edition 2024); `rust-toolchain.toml` pins `nightly`.
