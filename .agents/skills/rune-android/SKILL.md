@@ -1,0 +1,36 @@
+---
+name: rune-android
+description: >-
+  Build and package Rune Android apps with cdylib, rune::android_main!, the
+  RuneActivity manifest, and cargo xtask android. Use when editing Android
+  entry points, AndroidManifest.xml, or APK packaging in a create-rune-app project.
+---
+
+# Rune Android
+
+## Rust
+
+- `crates/app` is `cdylib` + `rlib`.
+- Export `rune::android_main!(start)` behind `cfg(target_os = "android")`.
+- Pad with `Cx::safe_area()` and `Cx::keyboard_inset()`.
+
+## Manifest
+
+`mobile/android/AndroidManifest.xml` must keep:
+
+- `Theme.DeviceDefault.NoActionBar`
+- `android:windowSoftInputMode="adjustNothing"`
+- `dev.rune.RuneActivity` (prefer `launchMode="singleTask"` for deep links)
+- `meta-data android:name="dev.rune.lib_name"` matching the underscored crate name
+- `RuneClipboardProvider` authority `<package>.rune.clipboard`
+
+## Package
+
+```sh
+cargo xtask android --abi arm64-v8a
+# or --abi x86_64
+```
+
+The xtask fetches the pinned revision's Kotlin host (`dev.rune.*`); do not vendor `.kt` files into the app.
+
+Prints `adb install` / `am start` lines. Do **not** run adb install or launch — the developer runs those on their device.

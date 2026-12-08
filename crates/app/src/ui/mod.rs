@@ -1,0 +1,145 @@
+//! Hot-patchable panes. Function bodies in this folder reload under `rune dev`.
+
+mod list;
+mod settings;
+
+use rune::{El, ScrollSpec, Spring, TextStyle, col, el, row, text};
+use rune_kit::{Button, Kit};
+
+use crate::model::{Kind, PRESETS, Row};
+use crate::State;
+
+pub use list::row_list;
+pub use settings::settings;
+
+pub const FONT_UI: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
+pub const FONT_UI_SEMIBOLD: TextStyle = TextStyle::new(12.0, 600.0).lh(16.0);
+pub const FONT_MD: TextStyle = TextStyle::new(14.0, 600.0).lh(19.0).tracking(-0.05);
+pub const SPRING: Spring = Spring::new(0.28, 0.0);
+pub const RADIUS: f32 = 6.0;
+
+pub fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+    let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
+    row()
+        .key(key)
+        .w_full()
+        .h(32.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(bg)
+        .motion(SPRING)
+        .on_press(move |s: &mut State| {
+            s.nav = index;
+            s.show_detail = false;
+        })
+        .child(el().size(8.0, 8.0).radius(4.0).fill(if selected { k.c.bg_accent } else { k.c.border_base }))
+        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected { k.c.text_base } else { k.c.text_muted }))
+}
+
+pub fn chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+    el()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(RADIUS)
+        .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
+        .border(1.0, k.c.border_muted)
+        .on_press(move |s: &mut State| s.preset = index)
+        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
+}
+
+pub fn discover(s: &State, k: &Kit) -> El {
+    let mut chips = row().gap(6.0).w_full();
+    for (i, preset) in PRESETS.iter().enumerate() {
+        chips = chips.child(chip(k, preset.label, &format!("preset-{i}"), s.preset == i, i));
+    }
+    col()
+        .w_full()
+        .h_full()
+        .gap(12.0)
+        .child(text("Discover").font(FONT_MD).color(k.c.text_base))
+        .child(text("GitHub is sorted by recent pushes. npm search is ranked by relevance, not publish time.").font(FONT_UI).color(k.c.text_muted))
+        .child(chips)
+        .child(row_list(s, k, &s.rows, true))
+}
+
+pub fn watchlist(s: &State, k: &Kit) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .gap(12.0)
+        .child(text("Watchlist").font(FONT_MD).color(k.c.text_base))
+        .child(text("Refresh loads GitHub releases and npm dist-tags. A repo with only tags says so.").font(FONT_UI).color(k.c.text_muted))
+        .child(row_list(s, k, &s.watch, false))
+}
+
+pub fn detail(s: &State, k: &Kit, compact: bool) -> El {
+    let row = s.selected.as_ref().and_then(|key| find_row(s, key));
+    let (title, meta, body, url) = match row {
+        Some(row) => (row.title.clone(), row.meta.clone(), row.body.clone(), row.url.clone()),
+        None => ("Nothing selected".into(), String::new(), "Pick a repo or package.".into(), String::new()),
+    };
+    let mut pane = col()
+        .key("detail")
+        .w(if compact { 0.0 } else { 340.0 })
+        .h_full()
+        .padding(16.0)
+        .gap(10.0)
+        .fill(k.c.bg_base);
+    if compact {
+        pane = pane.w_full().child(
+            Button::new("Back").on_press(|s: &mut State| s.show_detail = false).build(k).key("back"),
+        );
+    }
+    pane = pane
+        .child(text(title).font(FONT_MD).color(k.c.text_base))
+        .child(text(meta).font(FONT_UI).color(k.c.text_muted))
+        .child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(text(body).font(FONT_UI).color(k.c.text_base).w_full()),
+        );
+    if !url.is_empty() {
+        let open = url.clone();
+        pane = pane.child(
+            Button::new("Open")
+                .on_press_tx(move |_s: &mut State, tx| { let _ = tx.open_url(&open); })
+                .build(k)
+                .key("open-link"),
+        );
+    }
+    pane
+}
+
+fn find_row<'a>(s: &'a State, key: &str) -> Option<&'a Row> {
+    s.rows.iter().chain(s.watch.iter()).find(|r| r.key == key)
+}
+
+pub fn kind_label(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Github => "GitHub",
+        Kind::Npm => "npm",
+    }
+}
+
+pub fn tab(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+    el()
+        .key(key)
+        .h(32.0)
+        .px(10.0)
+        .center()
+        .radius(RADIUS)
+        .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
+        .border(1.0, k.c.border_muted)
+        .on_press(move |s: &mut State| {
+            s.nav = index;
+            s.show_detail = false;
+        })
+        .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
+}

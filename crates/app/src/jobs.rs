@@ -1,0 +1,169 @@
+//! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
+
+use crate::http::Cache;
+use crate::model::{Kind, PRESETS, Row};
+use crate::store;
+use crate::{github, npm};
+
+#[derive(Clone)]
+pub enum Job {
+    Boot,
+    Discover { preset: usize, query: String, token_field: String },
+    RefreshWatch { items: Vec<Row>, token_field: String },
+    Detail { row: Row, token_field: String },
+    SaveToken { token: String },
+}
+
+pub enum Outcome {
+    Boot { watch: Vec<Row>, token_saved: bool, status: String },
+    Rows { rows: Vec<Row>, status: String },
+    Watch { watch: Vec<Row>, status: String },
+    Detail { row: Row, status: String },
+    Token { saved: bool, status: String },
+}
+
+pub fn run(job: Job) -> Outcome {
+    let dir = store::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    match job {
+        Job::Boot => {
+            let watch = store::load_watch(&dir);
+            let token_saved = store::token_present(&dir);
+            let status = if watch.is_empty() {
+                "Watchlist is empty. Discover something and bookmark it.".into()
+            } else {
+                format!("{} watched", watch.len())
+            };
+            Outcome::Boot { watch, token_saved, status }
+        }
+        Job::Discover { preset, query, token_field } => discover(&dir, preset, &query, &token_field),
+        Job::RefreshWatch { items, token_field } => refresh(&dir, items, &token_field),
+        Job::Detail { row, token_field } => detail(&dir, row, &token_field),
+        Job::SaveToken { token } => match store::write_token(&dir, &token) {
+            Ok(()) => Outcome::Token { saved: !token.trim().is_empty(), status: "Token saved on this device.".into() },
+            Err(err) => Outcome::Token { saved: false, status: format!("Could not save token: {err}") },
+        },
+    }
+}
+
+fn token_for(dir: &std::path::Path, field: &str) -> String {
+    let field = field.trim();
+    if field.is_empty() { store::read_token(dir) } else { field.to_string() }
+}
+
+fn discover(dir: &std::path::Path, preset: usize, query: &str, token_field: &str) -> Outcome {
+    let preset = PRESETS.get(preset).unwrap_or(&PRESETS[0]);
+    let mut cache = Cache::load(&store::cache_path(dir));
+    let token = token_for(dir, token_field);
+    let mut rows = Vec::new();
+    let mut notes = Vec::new();
+    match github::search(&mut cache, &token, preset.github, query) {
+        Ok(found) => {
+            notes.push(format!("{} repos", found.len()));
+            rows.extend(found);
+        }
+        Err(err) => notes.push(format!("GitHub: {err}")),
+    }
+    let npm_text = if query.trim().is_empty() { preset.npm.to_string() } else { query.trim().to_string() };
+    match npm::search(&mut cache, &npm_text) {
+        Ok(found) => {
+            notes.push(format!("{} npm (relevance)", found.len()));
+            rows.extend(found);
+        }
+        Err(err) => notes.push(format!("npm: {err}")),
+    }
+    let _ = cache.save(&store::cache_path(dir));
+    Outcome::Rows { rows, status: notes.join(" · ") }
+}
+
+fn refresh(dir: &std::path::Path, items: Vec<Row>, token_field: &str) -> Outcome {
+    let mut cache = Cache::load(&store::cache_path(dir));
+    let token = token_for(dir, token_field);
+    let mut watch = Vec::new();
+    let mut failed = 0u32;
+    let mut stopped = None;
+    for row in items {
+        if stopped.is_some() {
+            watch.push(row);
+            continue;
+        }
+        let next = match row.kind {
+            Kind::Github => github::release(&mut cache, &token, &row.key),
+            Kind::Npm => npm::package(&mut cache, &row.key),
+        };
+        match next {
+            Ok(updated) => watch.push(updated),
+            Err(err) if err.contains("rate limit") => {
+                stopped = Some(err);
+                watch.push(row);
+            }
+            Err(_) => {
+                failed += 1;
+                watch.push(row);
+            }
+        }
+    }
+    let _ = cache.save(&store::cache_path(dir));
+    let _ = store::save_watch(dir, &watch);
+    let status = match stopped {
+        Some(err) => err,
+        None if failed == 0 => format!("Refreshed {}", watch.len()),
+        None => format!("Refreshed {}, {failed} kept previous", watch.len()),
+    };
+    Outcome::Watch { watch, status }
+}
+
+fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
+    let mut cache = Cache::load(&store::cache_path(dir));
+    let token = token_for(dir, token_field);
+    let result = match row.kind {
+        Kind::Github => github::release(&mut cache, &token, &row.key),
+        Kind::Npm => npm::package(&mut cache, &row.key),
+    };
+    let _ = cache.save(&store::cache_path(dir));
+    match result {
+        Ok(updated) => {
+            let status = updated.meta.clone();
+            Outcome::Detail { row: updated, status }
+        }
+        Err(err) => Outcome::Detail { status: err, row },
+    }
+}
+
+pub fn apply(state: &mut crate::State, outcome: Outcome) {
+    match outcome {
+        Outcome::Boot { watch, token_saved, status } => {
+            state.watch = watch;
+            state.token_saved = token_saved;
+            state.status = status;
+        }
+        Outcome::Rows { rows, status } => {
+            state.rows = rows;
+            state.status = status;
+        }
+        Outcome::Watch { watch, status } => {
+            state.watch = watch;
+            state.status = status;
+        }
+        Outcome::Detail { row, status } => {
+            replace_row(&mut state.rows, &row);
+            replace_row(&mut state.watch, &row);
+            state.selected = Some(row.key.clone());
+            state.show_detail = true;
+            state.status = status;
+        }
+        Outcome::Token { saved, status } => {
+            state.token_saved = saved;
+            if saved {
+                state.token.replace_text("");
+            }
+            state.status = status;
+        }
+    }
+}
+
+fn replace_row(rows: &mut [Row], row: &Row) {
+    if let Some(slot) = rows.iter_mut().find(|r| r.key == row.key) {
+        *slot = row.clone();
+    }
+}

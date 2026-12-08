@@ -1,0 +1,89 @@
+//! Watchlist JSON and the GitHub token. The token stays out of the watchlist file.
+
+use std::path::{Path, PathBuf};
+
+use rune::credentials::{CredentialError, Credentials};
+
+use crate::model::Row;
+
+const SERVICE: &str = "dev.runescope.app";
+const ACCOUNT: &str = "github";
+
+pub fn data_dir() -> PathBuf {
+    if let Some(dirs) = rune::dirs::AppDirs::new(SERVICE) {
+        return dirs.data().to_path_buf();
+    }
+    PathBuf::from("runescope-data")
+}
+
+pub fn load_watch(dir: &Path) -> Vec<Row> {
+    let path = dir.join("watchlist.json");
+    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+pub fn save_watch(dir: &Path, rows: &[Row]) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(rows).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("watchlist.json"), text).map_err(|e| e.to_string())
+}
+
+pub fn cache_path(dir: &Path) -> PathBuf {
+    dir.join("cache.json")
+}
+
+/// Desktop uses the platform credential store. Android has none, so the token sits in a private file.
+pub fn read_token(dir: &Path) -> String {
+    if let Ok(Some(cred)) = Credentials::system().read(SERVICE) {
+        if let Ok(text) = std::str::from_utf8(cred.secret()) {
+            let text = text.trim().to_string();
+            if !text.is_empty() {
+                return text;
+            }
+        }
+    }
+    std::fs::read_to_string(dir.join("github.token")).unwrap_or_default().trim().to_string()
+}
+
+pub fn write_token(dir: &Path, token: &str) -> Result<(), String> {
+    let token = token.trim();
+    match Credentials::system().write(SERVICE, ACCOUNT, token.as_bytes()) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(dir.join("github.token"));
+            Ok(())
+        }
+        Err(CredentialError::Unsupported) => {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            std::fs::write(dir.join("github.token"), token).map_err(|e| e.to_string())
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+pub fn token_present(dir: &Path) -> bool {
+    !read_token(dir).is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Kind, Row};
+
+    #[test]
+    fn watchlist_round_trip() {
+        let dir = std::env::temp_dir().join(format!("runescope-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let row = Row {
+            kind: Kind::Npm,
+            key: "npm:left-pad".into(),
+            title: "left-pad".into(),
+            meta: "latest 1.0.0".into(),
+            body: String::new(),
+            url: "https://www.npmjs.com/package/left-pad".into(),
+        };
+        save_watch(&dir, &[row.clone()]).unwrap();
+        let loaded = load_watch(&dir);
+        assert_eq!(loaded, vec![row]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
