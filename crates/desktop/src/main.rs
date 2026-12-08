@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
 fn main() {
-    rune::run(app::desktop_spec());
+    // Package is `app`; cdylib/lib stem is `runescope` for Android `dev.rune.lib_name`.
+    rune::run(runescope::desktop_spec());
 }

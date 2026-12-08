@@ -101,21 +101,24 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(ui::detail(s, &k, false))
     };
 
-    let mut body = row().key("body").w_full().grow(1.0).min_h(0.0);
-    if compact {
-        body = col()
+    let body = if compact {
+        col()
             .key("body")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .child(compact_nav)
-            .child(content);
+            .child(content)
     } else {
-        body = body
+        row()
+            .key("body")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
             .child(sidebar)
             .child(el().w(1.0).h_full().fill(k.c.border_muted))
-            .child(content);
-    }
+            .child(content)
+    };
 
     let status_bar = el()
         .key("status")
