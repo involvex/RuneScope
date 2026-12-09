@@ -135,9 +135,10 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
     fs::create_dir_all(out.join("dex")).map_err(io_err)?;
 
     let kt_dir = ensure_kotlin_host(&root, &rev)?;
-    println!("Compiling Kotlin host (dev.rune)...");
+    let kotlinc_bin = resolve_kotlinc()?;
+    println!("Compiling Kotlin host (dev.rune) with {}...", kotlinc_bin.display());
     let classes_jar = out.join("classes.jar");
-    let mut kotlinc = script_or_program("kotlinc")?;
+    let mut kotlinc = command_path(&kotlinc_bin);
     kotlinc
         .arg("-cp")
         .arg(&android_jar)
@@ -192,6 +193,14 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("flat"))
         .collect();
+    let manifest_text = fs::read_to_string(&manifest).unwrap_or_default();
+    if flats.is_empty() && manifest_text.contains("@mipmap/") {
+        return Err(format!(
+            "manifest references @mipmap/ but aapt2 produced no .flat files under {}; check {}",
+            compiled_res.display(),
+            res_dir.display()
+        ));
+    }
     let mut link = Command::new(&aapt2);
     link.arg("link")
         .arg("-I")
@@ -436,8 +445,38 @@ fn newest_clang(ndk_bin: &Path, target: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("NDK clang for {target} not found in {}", ndk_bin.display()))
 }
 
+fn resolve_kotlinc() -> Result<PathBuf, String> {
+    if let Ok(path) = env::var("RUNE_KOTLINC") {
+        let path = PathBuf::from(path.trim());
+        if path.is_file() {
+            return Ok(path);
+        }
+        return Err(format!("RUNE_KOTLINC is set but not a file: {}", path.display()));
+    }
+    for name in ["kotlinc.bat", "kotlinc", "kotlinc.cmd"] {
+        if let Some(path) = which(name) {
+            return Ok(path);
+        }
+    }
+    if let Some(base) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        for rel in [
+            "kotlin/kotlinc/bin/kotlinc.bat",
+            "Kotlin/kotlinc/bin/kotlinc.bat",
+            "kotlin/kotlinc/bin/kotlinc",
+        ] {
+            let candidate = base.join(rel);
+            if candidate.is_file() {
+                return Ok(candidate);
+            }
+        }
+    }
+    Err(
+        "kotlinc not found. Install the Kotlin compiler, put it on PATH, or set RUNE_KOTLINC.".into(),
+    )
+}
+
 fn kotlin_stdlib() -> Option<PathBuf> {
-    let kotlinc = which("kotlinc")?;
+    let kotlinc = resolve_kotlinc().ok()?;
     let home = kotlinc.parent()?.parent()?;
     for rel in ["lib/kotlin-stdlib.jar", "libexec/lib/kotlin-stdlib.jar"] {
         let p = home.join(rel);
