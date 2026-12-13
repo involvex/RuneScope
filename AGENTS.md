@@ -32,7 +32,7 @@
 
 ## Current work
 
-- Root Access theme, source/sort chips, adaptive caret launcher icon via xtask `aapt2 compile` + link flats; Kotlin host list stays in sync with the Rune pin.
+- Root Access theme, source/sort/activity/preset chips (Discover refetches), prefs persist including toolbar query; adaptive caret launcher via xtask; Kotlin host list stays in sync with the Rune pin.
 
 ## Skills
 
