@@ -30,12 +30,15 @@ Prerequisites:
 
 - `ANDROID_HOME` with platforms + build-tools (`aapt2`, `d8`, `zipalign`, `apksigner`)
 - Android NDK (`ANDROID_NDK_LATEST_HOME` or `$ANDROID_HOME/ndk/*`)
-- `kotlinc` and `keytool` on `PATH`
+- `kotlinc` **2.4.x** and `keytool` on `PATH` (Kotlin 2.5+ emits metadata that current SDK `d8`/R8 cannot parse; max supported is 2.4.0)
+- Optional: `RUNE_KOTLINC` pointing at a 2.4.x `kotlinc` when PATH has a newer compiler
 - `rustup target add aarch64-linux-android x86_64-linux-android`
 
 Build a debug APK (does not install):
 
 ```sh
+# PowerShell example when PATH kotlinc is 2.5+:
+# $env:RUNE_KOTLINC = "C:\path\to\kotlin-2.4.21\bin\kotlinc.bat"
 cargo xtask android --abi arm64-v8a
 # or: cargo xtask android --abi x86_64
 ```

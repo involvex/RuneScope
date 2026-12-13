@@ -25,6 +25,7 @@
 ## Gotchas
 
 - Do not vendor Rune Kotlin sources; xtask discovers and fetches every `dev.rune` `.kt` for the pinned rev (fallback list in `xtask` if the contents API fails).
+- Android xtask needs `kotlinc` 2.4.x (not 2.5+); SDK `d8`/R8 still maxes at Kotlin metadata 2.4.0. Use `RUNE_KOTLINC` to override PATH.
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 - npm `/-/v1/search` is relevance, not “fresh publishes”. GitHub `/releases/latest` is 404 when a repo only has tags; watch refresh then hits `/tags?per_page=1`.
