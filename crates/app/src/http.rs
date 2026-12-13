@@ -11,12 +11,28 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 const MAX_ENTRIES: usize = 80;
 
 #[derive(Clone, Debug)]
-#[allow(dead_code)]
 pub struct Fetched {
+    #[allow(dead_code)] // asserted in unit tests; production reads body + remaining
     pub status: u16,
     pub body: String,
+    #[allow(dead_code)] // asserted in unit tests
     pub from_cache: bool,
+    /// GitHub `x-ratelimit-remaining` when the response included it.
     pub remaining: Option<u32>,
+}
+
+/// Status-bar fragment when GitHub reported remaining request budget.
+pub fn github_quota_note(remaining: Option<u32>) -> Option<String> {
+    remaining.map(|n| format!("{n} GitHub left"))
+}
+
+/// Append ` · N GitHub left` when `remaining` is present.
+pub fn with_github_quota(base: String, remaining: Option<u32>) -> String {
+    match github_quota_note(remaining) {
+        Some(note) if base.is_empty() => note,
+        Some(note) => format!("{base} · {note}"),
+        None => base,
+    }
 }
 
 #[derive(Debug)]
@@ -263,5 +279,15 @@ mod tests {
             Err(GetError::Rate { status: 429, .. }) => {}
             other => panic!("expected Rate 429, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn github_quota_note_formats_remaining() {
+        assert_eq!(github_quota_note(None), None);
+        assert_eq!(github_quota_note(Some(0)).as_deref(), Some("0 GitHub left"));
+        assert_eq!(github_quota_note(Some(29)).as_deref(), Some("29 GitHub left"));
+        assert_eq!(with_github_quota("20 repos".into(), Some(28)), "20 repos · 28 GitHub left");
+        assert_eq!(with_github_quota("Refreshed 3".into(), None), "Refreshed 3");
+        assert_eq!(with_github_quota(String::new(), Some(1)), "1 GitHub left");
     }
 }

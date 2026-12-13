@@ -10,7 +10,7 @@ pub fn settings(s: &State, k: &Kit) -> El {
     let hint = if s.token_saved {
         "A GitHub token is saved on this device. Paste a new one to replace it, or clear it."
     } else {
-        "Optional. Anonymous search is 10 requests per minute. A token raises that to 30."
+        "Optional. Anonymous search is 10 requests per minute. A token raises that to 30. After a GitHub fetch, the status bar shows how many requests remain."
     };
     let mut pane = col()
         .key("settings")
