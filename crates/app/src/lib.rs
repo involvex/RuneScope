@@ -10,7 +10,7 @@ mod theme;
 mod ui;
 mod view;
 
-use rune::{AppSpec, Latest, TextEdit, Tx};
+use rune::{AppSpec, TextEdit, Tx};
 
 pub use view::view;
 
@@ -33,9 +33,8 @@ pub struct State {
     pub selected: Option<String>,
     pub show_detail: bool,
     pub booted: bool,
-    /// After Boot Discover lands, refresh a non-empty watchlist once (`Latest` is single-slot).
-    pub boot_refresh_watch: bool,
-    pub jobs: Latest<jobs::Outcome>,
+    /// Multi-slot `Latest` queue (Discover/boot, Watch, Detail, token).
+    pub jobs: jobs::Jobs,
 }
 
 impl Default for State {
@@ -56,8 +55,7 @@ impl Default for State {
             selected: None,
             show_detail: false,
             booted: false,
-            boot_refresh_watch: false,
-            jobs: Latest::default(),
+            jobs: jobs::Jobs::default(),
         }
     }
 }
@@ -115,7 +113,6 @@ impl State {
 
     /// Queue a Watchlist refresh for the current bookmarks (same path as toolbar Refresh).
     pub fn request_watch_refresh(&mut self) {
-        self.boot_refresh_watch = false;
         let token_field = self.token.text.clone();
         self.status = "Fetching…".into();
         self.jobs.request(
@@ -147,8 +144,12 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     s.persist_query_if_changed();
-    if let Some(outcome) = s.jobs.take() {
+    let mut landed = false;
+    while let Some(outcome) = s.jobs.take() {
         jobs::apply(s, outcome);
+        landed = true;
+    }
+    if landed {
         tx.instant();
         changed = true;
     }
@@ -321,8 +322,8 @@ mod tests {
         assert_eq!(state.sort, SortMode::Stars);
         assert_eq!(state.activity, ActivityWindow::Days30);
         assert_eq!(state.preset, 1);
-        assert!(!state.boot_refresh_watch, "empty watchlist skips boot Watch refresh");
-        assert!(state.jobs.is_pending(), "Boot should queue Discover");
+        assert!(state.jobs.discover_pending(), "Boot should queue Discover");
+        assert!(!state.jobs.watch_pending(), "empty watchlist skips boot Watch refresh");
         assert_eq!(state.status, "Fetching…");
     }
 
@@ -344,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn boot_discover_then_queues_watch_refresh_when_watchlist_nonempty() {
+    fn boot_queues_discover_and_watch_in_parallel_when_watchlist_nonempty() {
         use jobs::Outcome;
         use model::{ActivityWindow, Kind, Row, SortMode, SourceFilter};
         use store::Prefs;
@@ -362,7 +363,7 @@ mod tests {
         jobs::apply(
             &mut state,
             Outcome::Boot {
-                watch: vec![watched.clone()],
+                watch: vec![watched],
                 token_saved: false,
                 prefs: Prefs {
                     source: SourceFilter::All,
@@ -373,28 +374,16 @@ mod tests {
                 },
             },
         );
-        assert!(state.boot_refresh_watch);
         assert_eq!(state.watch.len(), 1);
-        assert!(state.jobs.is_pending(), "Boot should queue Discover first");
-
-        // Discover lands; Latest can then take the deferred Watch refresh.
-        jobs::apply(
-            &mut state,
-            Outcome::Rows {
-                rows: vec![watched],
-                status: "1 GitHub".into(),
-            },
-        );
-        assert!(!state.boot_refresh_watch);
-        assert!(state.jobs.is_pending(), "non-empty watchlist should refresh after Discover");
+        assert!(state.jobs.discover_pending(), "Boot should queue Discover");
+        assert!(state.jobs.watch_pending(), "non-empty watchlist refreshes in parallel");
         assert_eq!(state.status, "Fetching…");
     }
 
     #[test]
-    fn discover_rows_do_not_queue_watch_refresh_without_boot_flag() {
+    fn discover_rows_do_not_queue_watch_refresh() {
         use jobs::Outcome;
         let mut state = State::default();
-        assert!(!state.boot_refresh_watch);
         jobs::apply(
             &mut state,
             Outcome::Rows {

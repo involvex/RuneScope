@@ -28,7 +28,7 @@
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 - npm `/-/v1/search` is relevance, not “fresh publishes”. GitHub `/releases/latest` is 404 when a repo only has tags; watch refresh then hits `/tags?per_page=1`.
-- Network work runs on `Latest` workers (`ureq` + rustls). Never block the UI thread.
+- Network work runs on `Latest` workers (`ureq` + rustls). Never block the UI thread. Discover/boot, Watch, Detail, and token each use their own `Latest` slot (`jobs::Jobs`).
 
 ## Current work
 
