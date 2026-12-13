@@ -26,6 +26,8 @@ description: >-
 
 ## Package
 
+Needs `kotlinc` **2.4.x** (not 2.5+): current SDK `d8`/R8 only parses Kotlin metadata up to 2.4.0. Set `RUNE_KOTLINC` when PATH has a newer compiler. The xtask fails fast if `kotlinc -version` reports 2.5+.
+
 ```sh
 cargo xtask android --abi arm64-v8a
 # or --abi x86_64

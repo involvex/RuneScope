@@ -23,3 +23,6 @@ jobs:
 
       - name: Involvex Rust CI
         uses: involvex/rust-ci@v1
+        with:
+          # Match rust-toolchain.toml so clippy lands on the override toolchain.
+          toolchain: nightly

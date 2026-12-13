@@ -149,6 +149,7 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
         ));
     }
     let kotlinc_bin = resolve_kotlinc()?;
+    ensure_kotlinc_compatible(&kotlinc_bin)?;
     println!(
         "Compiling Kotlin host (dev.rune, {} files) with {}...",
         kt_sources.len(),
@@ -595,6 +596,64 @@ fn resolve_kotlinc() -> Result<PathBuf, String> {
     )
 }
 
+/// SDK `d8`/R8 currently parses Kotlin metadata up to 2.4.0. Kotlin 2.5+ floods the build
+/// with rewrite warnings and can leave metadata malformed. Fail fast instead.
+fn ensure_kotlinc_compatible(kotlinc: &Path) -> Result<(), String> {
+    let mut cmd = command_path(kotlinc);
+    cmd.arg("-version");
+    let output = cmd
+        .output()
+        .map_err(|err| format!("failed to run {} -version: {err}", kotlinc.display()))?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let Some((major, minor)) = parse_kotlinc_version(&text) else {
+        eprintln!(
+            "warning: could not parse kotlinc version from `{} -version`; continuing.\n{text}",
+            kotlinc.display()
+        );
+        return Ok(());
+    };
+    if major > 2 || (major == 2 && minor >= 5) {
+        return Err(format!(
+            "kotlinc {major}.{minor} emits Kotlin metadata that Android SDK d8/R8 (max 2.4.0) cannot parse.\n\
+             Install Kotlin 2.4.x and set RUNE_KOTLINC to that kotlinc, or put 2.4.x earlier on PATH.\n\
+             See https://developer.android.com/build/kotlin-support"
+        ));
+    }
+    Ok(())
+}
+
+/// Pulls the first Kotlin-like `major.minor` from `kotlinc -version` output.
+fn parse_kotlinc_version(text: &str) -> Option<(u32, u32)> {
+    for word in text.split_whitespace() {
+        let digits: String = word
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let mut parts = digits.split('.');
+        let Some(major_s) = parts.next() else {
+            continue;
+        };
+        let Some(minor_s) = parts.next() else {
+            continue;
+        };
+        let Ok(major) = major_s.parse::<u32>() else {
+            continue;
+        };
+        let Ok(minor) = minor_s.parse::<u32>() else {
+            continue;
+        };
+        // Skip JRE tokens like 17.0.19; Kotlin releases are 1.x / 2.x.
+        if major == 1 || major == 2 {
+            return Some((major, minor));
+        }
+    }
+    None
+}
+
 fn kotlin_stdlib() -> Option<PathBuf> {
     let kotlinc = resolve_kotlinc().ok()?;
     let home = kotlinc.parent()?.parent()?;
@@ -740,5 +799,22 @@ mod tests {
                 "missing {required} in FALLBACK_KOTLIN_FILES"
             );
         }
+    }
+
+    #[test]
+    fn parses_kotlinc_version_from_typical_output() {
+        assert_eq!(
+            parse_kotlinc_version("info: kotlinc-jvm 2.5.0 (JRE 17.0.19+10-LTS)"),
+            Some((2, 5))
+        );
+        assert_eq!(
+            parse_kotlinc_version("info: kotlinc-jvm 2.4.21 (JRE 17.0.12+7)"),
+            Some((2, 4))
+        );
+        assert_eq!(
+            parse_kotlinc_version("info: kotlinc-jvm 1.9.24 (JRE 11.0.2+9)"),
+            Some((1, 9))
+        );
+        assert_eq!(parse_kotlinc_version("not a version line"), None);
     }
 }
