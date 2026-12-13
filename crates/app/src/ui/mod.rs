@@ -152,7 +152,7 @@ pub fn discover(s: &State, k: &Kit) -> El {
         .h_full()
         .gap(12.0)
         .child(text("Discover").font(FONT_MD).color(k.c.text_base))
-        .child(text("Preset chips refetch. Source chips skip the other registry. Activity chips set GitHub pushed:>= (Any drops it). Sort follows the chip; npm search stays relevance-ranked, then Stars uses weekly downloads; Name sorts locally. The search box is remembered.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("Preset chips refetch. Source chips skip the other registry. Activity chips set GitHub pushed:>= (Any drops it). Sort follows the chip; npm search stays relevance-ranked, then Stars uses weekly downloads; Name sorts locally. The search box is saved as you type.").font(FONT_UI).color(k.c.text_muted))
         .child(chips)
         .child(filters)
         .child(activity)
