@@ -6,7 +6,9 @@ mod settings;
 use rune::{El, ScrollSpec, Spring, TextStyle, col, el, row, text};
 use rune_kit::{Button, Kit};
 
-use crate::model::{Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param};
+use crate::model::{
+    ActivityWindow, Kind, PRESETS, Row, SortMode, SourceFilter, activity_triggers_fetch, github_sort_param,
+};
 use crate::State;
 
 pub use list::row_list;
@@ -95,6 +97,27 @@ fn sort_chip(k: &Kit, label: &str, key: &str, selected: bool, mode: SortMode) ->
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
 
+fn activity_chip(k: &Kit, window: ActivityWindow, selected: bool) -> El {
+    let key = format!("activity-{}", window.label().to_ascii_lowercase());
+    el()
+        .key(key)
+        .h(28.0)
+        .px(10.0)
+        .center()
+        .radius(RADIUS)
+        .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
+        .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
+        .on_press(move |s: &mut State| {
+            let changed = s.activity != window;
+            s.activity = window;
+            s.persist_prefs();
+            if changed && s.nav == 0 && activity_triggers_fetch(s.source) {
+                s.request_discover();
+            }
+        })
+        .child(text(window.label()).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
+}
+
 pub fn discover(s: &State, k: &Kit) -> El {
     let mut chips = row().gap(6.0).w_full();
     for (i, preset) in PRESETS.iter().enumerate() {
@@ -111,14 +134,24 @@ pub fn discover(s: &State, k: &Kit) -> El {
         .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated))
         .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars))
         .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name));
+    let activity = row()
+        .key("activity")
+        .gap(6.0)
+        .w_full()
+        .child(activity_chip(k, ActivityWindow::Days7, s.activity == ActivityWindow::Days7))
+        .child(activity_chip(k, ActivityWindow::Days14, s.activity == ActivityWindow::Days14))
+        .child(activity_chip(k, ActivityWindow::Days30, s.activity == ActivityWindow::Days30))
+        .child(activity_chip(k, ActivityWindow::Days90, s.activity == ActivityWindow::Days90))
+        .child(activity_chip(k, ActivityWindow::Any, s.activity == ActivityWindow::Any));
     col()
         .w_full()
         .h_full()
         .gap(12.0)
         .child(text("Discover").font(FONT_MD).color(k.c.text_base))
-        .child(text("Source chips skip the other registry. GitHub sort follows the chip; npm stays relevance-ranked; Name sorts locally.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("Source chips skip the other registry. Activity chips set GitHub pushed:>= (Any drops it). Sort follows the chip; npm stays relevance-ranked; Name sorts locally.").font(FONT_UI).color(k.c.text_muted))
         .child(chips)
         .child(filters)
+        .child(activity)
         .child(row_list(s, k, true))
 }
 

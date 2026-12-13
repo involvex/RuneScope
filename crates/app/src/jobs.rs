@@ -1,7 +1,9 @@
 //! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
 
 use crate::http::Cache;
-use crate::model::{Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param, merge_kept};
+use crate::model::{
+    ActivityWindow, Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param, merge_kept,
+};
 use crate::store;
 use crate::{github, npm};
 
@@ -14,6 +16,7 @@ pub enum Job {
         token_field: String,
         sort: SortMode,
         source: SourceFilter,
+        activity: ActivityWindow,
     },
     RefreshWatch { items: Vec<Row>, token_field: String },
     Detail { row: Row, token_field: String },
@@ -49,8 +52,8 @@ pub fn run(job: Job) -> Outcome {
             };
             Outcome::Boot { watch, token_saved, status, prefs }
         }
-        Job::Discover { preset, query, token_field, sort, source } => {
-            discover(&dir, preset, &query, &token_field, sort, source)
+        Job::Discover { preset, query, token_field, sort, source, activity } => {
+            discover(&dir, preset, &query, &token_field, sort, source, activity)
         }
         Job::RefreshWatch { items, token_field } => refresh(&dir, items, &token_field),
         Job::Detail { row, token_field } => detail(&dir, row, &token_field),
@@ -102,6 +105,7 @@ fn discover(
     token_field: &str,
     sort: SortMode,
     source: SourceFilter,
+    activity: ActivityWindow,
 ) -> Outcome {
     let preset = PRESETS.get(preset).unwrap_or(&PRESETS[0]);
     let mut cache = Cache::load(&store::cache_path(dir));
@@ -110,7 +114,14 @@ fn discover(
     let mut notes = Vec::new();
     let (want_github, want_npm) = discover_legs(source);
     if want_github {
-        match github::search(&mut cache, &token, preset.github, query, github_sort_param(sort)) {
+        match github::search(
+            &mut cache,
+            &token,
+            preset.github,
+            query,
+            github_sort_param(sort),
+            activity,
+        ) {
             Ok(found) => {
                 notes.push(format!("{} repos", found.len()));
                 rows.extend(found);
@@ -195,6 +206,7 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
             state.status = status;
             state.source = prefs.source;
             state.sort = prefs.sort;
+            state.activity = prefs.activity;
             state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
         }
         Outcome::Rows { rows, status } => {

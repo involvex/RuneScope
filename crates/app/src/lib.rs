@@ -21,6 +21,7 @@ pub struct State {
     pub preset: usize,
     pub source: model::SourceFilter,
     pub sort: model::SortMode,
+    pub activity: model::ActivityWindow,
     pub query: TextEdit,
     pub token: TextEdit,
     pub token_saved: bool,
@@ -40,6 +41,7 @@ impl Default for State {
             preset: 0,
             source: model::SourceFilter::All,
             sort: model::SortMode::Updated,
+            activity: model::ActivityWindow::Days14,
             query: TextEdit::new(""),
             token: TextEdit::new(""),
             token_saved: false,
@@ -69,12 +71,13 @@ impl State {
             &store::Prefs {
                 source: self.source,
                 sort: self.sort,
+                activity: self.activity,
                 preset: self.preset,
             },
         );
     }
 
-    /// Queue a Discover fetch that honors the current source chip.
+    /// Queue a Discover fetch that honors the current source / activity chips.
     pub fn request_discover(&mut self) {
         let token_field = self.token.text.clone();
         self.status = "Fetching…".into();
@@ -85,6 +88,7 @@ impl State {
                 token_field,
                 sort: self.sort,
                 source: self.source,
+                activity: self.activity,
             },
             jobs::run,
         );
@@ -133,6 +137,7 @@ mod tests {
         assert!(rt.find("detail").is_some());
         assert!(rt.find("source-all").is_some());
         assert!(rt.find("sort-updated").is_some());
+        assert!(rt.find("activity-14d").is_some());
     }
 
     #[test]
@@ -213,6 +218,35 @@ mod tests {
         let visible = rt.state.visible_watch();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].key, "gh:a/b");
+    }
+
+    #[test]
+    fn activity_chip_refetches_on_discover() {
+        use model::ActivityWindow;
+        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("activity-any").expect("any activity chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.activity, ActivityWindow::Any);
+        assert!(rt.state.jobs.is_pending(), "activity chip on Discover should refetch");
+        assert_eq!(rt.state.status, "Fetching…");
+    }
+
+    #[test]
+    fn activity_chip_stays_local_when_source_is_npm() {
+        use model::{ActivityWindow, SourceFilter};
+        let mut state = State::default();
+        state.source = SourceFilter::Npm;
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("activity-30d").expect("30d activity chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.activity, ActivityWindow::Days30);
+        assert!(!rt.state.jobs.is_pending(), "npm-only Discover ignores activity for fetch");
     }
 
     #[test]

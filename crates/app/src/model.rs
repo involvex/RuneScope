@@ -27,6 +27,46 @@ pub enum SortMode {
     Name,
 }
 
+/// How far back GitHub Discover may look via `pushed:>=`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActivityWindow {
+    Days7,
+    #[default]
+    Days14,
+    Days30,
+    Days90,
+    Any,
+}
+
+impl ActivityWindow {
+    pub fn days(self) -> Option<u64> {
+        match self {
+            Self::Days7 => Some(7),
+            Self::Days14 => Some(14),
+            Self::Days30 => Some(30),
+            Self::Days90 => Some(90),
+            Self::Any => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Days7 => "7d",
+            Self::Days14 => "14d",
+            Self::Days30 => "30d",
+            Self::Days90 => "90d",
+            Self::Any => "Any",
+        }
+    }
+
+}
+
+/// GitHub Discover refetch for activity chips is needed only when search hits GitHub.
+pub fn activity_triggers_fetch(source: SourceFilter) -> bool {
+    matches!(source, SourceFilter::All | SourceFilter::Github)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
     pub kind: Kind,
@@ -188,6 +228,14 @@ pub fn github_sort_param(mode: SortMode) -> &'static str {
     }
 }
 
+/// Append `pushed:>=YYYY-MM-DD` when the window is not `Any`.
+pub fn apply_activity_window(q: &mut String, window: ActivityWindow, since: impl FnOnce(u64) -> String) {
+    if let Some(days) = window.days() {
+        q.push_str(" pushed:>=");
+        q.push_str(&since(days));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +308,23 @@ mod tests {
         let by_name = filter_sort(&rows, SourceFilter::All, SortMode::Name);
         assert_eq!(by_name[0].title, "a");
         assert_eq!(by_name[1].title, "b/x");
+    }
+
+    #[test]
+    fn activity_window_days_and_any() {
+        assert_eq!(ActivityWindow::Days14.days(), Some(14));
+        assert_eq!(ActivityWindow::Any.days(), None);
+        assert!(activity_triggers_fetch(SourceFilter::All));
+        assert!(!activity_triggers_fetch(SourceFilter::Npm));
+    }
+
+    #[test]
+    fn apply_activity_window_optional() {
+        let mut q = "language:rust".to_string();
+        apply_activity_window(&mut q, ActivityWindow::Any, |_| "2026-01-01".into());
+        assert_eq!(q, "language:rust");
+        apply_activity_window(&mut q, ActivityWindow::Days14, |_| "2026-01-01".into());
+        assert_eq!(q, "language:rust pushed:>=2026-01-01");
     }
 
     #[test]
