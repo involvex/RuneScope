@@ -308,6 +308,9 @@ mod tests {
         let by_name = filter_sort(&rows, SourceFilter::All, SortMode::Name);
         assert_eq!(by_name[0].title, "a");
         assert_eq!(by_name[1].title, "b/x");
+        let by_stars = filter_sort(&rows, SourceFilter::All, SortMode::Stars);
+        assert_eq!(by_stars[0].title, "a");
+        assert_eq!(by_stars[0].stars, 9);
     }
 
     #[test]
