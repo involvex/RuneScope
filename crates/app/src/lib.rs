@@ -275,6 +275,19 @@ mod tests {
         assert_eq!(rt.state.nav, 2);
         assert!(rt.find("settings").is_some());
         assert!(rt.find("token").is_some());
+        assert!(rt.find("clear-token").is_none());
+    }
+
+    #[test]
+    fn settings_shows_clear_when_token_saved() {
+        let mut state = State::default();
+        state.nav = 2;
+        state.token_saved = true;
+        state.booted = true; // skip Boot so prefs don't hide the Clear control
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert!(rt.find("clear-token").is_some());
+        assert!(rt.find("save-token").is_some());
     }
 
     #[test]

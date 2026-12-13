@@ -69,6 +69,9 @@ pub fn read_token(dir: &Path) -> String {
 
 pub fn write_token(dir: &Path, token: &str) -> Result<(), String> {
     let token = token.trim();
+    if token.is_empty() {
+        return Err("empty token".into());
+    }
     match Credentials::system().write(SERVICE, ACCOUNT, token.as_bytes()) {
         Ok(()) => {
             let _ = std::fs::remove_file(dir.join("github.token"));
@@ -77,6 +80,21 @@ pub fn write_token(dir: &Path, token: &str) -> Result<(), String> {
         Err(CredentialError::Unsupported) => {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             std::fs::write(dir.join("github.token"), token).map_err(|e| e.to_string())
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// Remove a saved GitHub token from the credential store and any Android fallback file.
+pub fn clear_token(dir: &Path) -> Result<(), String> {
+    match Credentials::system().delete(SERVICE) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(dir.join("github.token"));
+            Ok(())
+        }
+        Err(CredentialError::Unsupported) => {
+            let _ = std::fs::remove_file(dir.join("github.token"));
+            Ok(())
         }
         Err(err) => Err(err.to_string()),
     }
@@ -115,6 +133,25 @@ mod tests {
         };
         save_prefs(&dir, &prefs).unwrap();
         assert_eq!(load_prefs(&dir), prefs);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_token_removes_fallback_file() {
+        let dir = std::env::temp_dir().join(format!("runescope-token-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("github.token"), "ghp_test").unwrap();
+        clear_token(&dir).unwrap();
+        assert!(!dir.join("github.token").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_token_rejects_empty() {
+        let dir = std::env::temp_dir().join(format!("runescope-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(write_token(&dir, "   ").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
