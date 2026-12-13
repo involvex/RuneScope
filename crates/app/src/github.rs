@@ -1,4 +1,4 @@
-//! GitHub REST: repository search and the latest release.
+//! GitHub REST: repository search, latest release, and tag fallback.
 
 use crate::http::{Cache, GetError, agent, get};
 use crate::model::{Kind, Row, days_ago, form_encode, github_key, github_parts, preview};
@@ -27,6 +27,11 @@ struct GhRelease {
     body: Option<String>,
     published_at: Option<String>,
     html_url: String,
+}
+
+#[derive(Deserialize)]
+struct GhTag {
+    name: String,
 }
 
 pub fn search(
@@ -58,6 +63,27 @@ pub fn release(cache: &mut Cache, token: &str, key: &str) -> Result<Row, String>
     let url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
     match get(&agent(), cache, &url, &gh_headers(token)) {
         Ok(fetched) => parse_release(key, &fetched.body).map_err(|e| format!("release: {e}")),
+        Err(GetError::Status { status: 404, .. }) => latest_tag_or_missing(cache, token, key, owner, repo),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+fn latest_tag_or_missing(
+    cache: &mut Cache,
+    token: &str,
+    key: &str,
+    owner: &str,
+    repo: &str,
+) -> Result<Row, String> {
+    let url = format!("https://api.github.com/repos/{owner}/{repo}/tags?per_page=1");
+    match get(&agent(), cache, &url, &gh_headers(token)) {
+        Ok(fetched) => {
+            let tags = parse_tags(&fetched.body).map_err(|e| format!("tags: {e}"))?;
+            match tags.first() {
+                Some(tag) => Ok(tag_row(key, owner, repo, tag)),
+                None => Ok(missing_release(key, owner, repo)),
+            }
+        }
         Err(GetError::Status { status: 404, .. }) => Ok(missing_release(key, owner, repo)),
         Err(err) => Err(err.to_string()),
     }
@@ -86,6 +112,11 @@ pub fn parse_release(key: &str, body: &str) -> Result<Row, String> {
     })
 }
 
+pub fn parse_tags(body: &str) -> Result<Vec<String>, String> {
+    let tags: Vec<GhTag> = serde_json::from_str(body).map_err(|e| e.to_string())?;
+    Ok(tags.into_iter().map(|t| t.name).collect())
+}
+
 fn repo_row(repo: GhRepo) -> Row {
     let when = repo.pushed_at.unwrap_or_default().chars().take(10).collect::<String>();
     let lang = repo.language.unwrap_or_else(|| "—".into());
@@ -101,13 +132,26 @@ fn repo_row(repo: GhRepo) -> Row {
     }
 }
 
+fn tag_row(key: &str, owner: &str, repo: &str, tag: &str) -> Row {
+    Row {
+        kind: Kind::Github,
+        key: key.to_string(),
+        title: format!("{owner}/{repo}"),
+        meta: format!("tag · {tag}"),
+        body: "No GitHub Release; showing the latest tag.".into(),
+        url: format!("https://github.com/{owner}/{repo}/tree/{tag}"),
+        stars: 0,
+        date: String::new(),
+    }
+}
+
 fn missing_release(key: &str, owner: &str, repo: &str) -> Row {
     Row {
         kind: Kind::Github,
         key: key.to_string(),
         title: format!("{owner}/{repo}"),
         meta: "no GitHub release".into(),
-        body: "This repo has no GitHub Release. Tags may still exist.".into(),
+        body: "This repo has no GitHub Release and no tags.".into(),
         url: format!("https://github.com/{owner}/{repo}"),
         stars: 0,
         date: String::new(),
@@ -170,5 +214,30 @@ mod tests {
     fn missing_release_is_a_row() {
         let row = missing_release("gh:anoma/rune", "anoma", "rune");
         assert_eq!(row.meta, "no GitHub release");
+        assert!(row.body.contains("no tags"));
+    }
+
+    const TAGS: &str = r#"[
+      { "name": "v1.2.3", "commit": { "sha": "abc", "url": "https://api.github.com" } },
+      { "name": "v1.2.2", "commit": { "sha": "def", "url": "https://api.github.com" } }
+    ]"#;
+
+    #[test]
+    fn parses_tags_newest_first() {
+        let tags = parse_tags(TAGS).unwrap();
+        assert_eq!(tags, vec!["v1.2.3", "v1.2.2"]);
+    }
+
+    #[test]
+    fn tag_row_marks_tag_only_repo() {
+        let row = tag_row("gh:anoma/rune", "anoma", "rune", "v1.2.3");
+        assert_eq!(row.meta, "tag · v1.2.3");
+        assert_eq!(row.url, "https://github.com/anoma/rune/tree/v1.2.3");
+        assert!(row.body.contains("latest tag"));
+    }
+
+    #[test]
+    fn empty_tags_parse() {
+        assert!(parse_tags("[]").unwrap().is_empty());
     }
 }

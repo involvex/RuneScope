@@ -10,7 +10,7 @@ Built with Rune (`create-rune-app`), `rune-kit`, and a Root Access AMOLED/phosph
 - **Settings:** Optional GitHub PAT (desktop credential store; Android private file). Anonymous search is rate-limited.
 - **Look:** Black + phosphor green UI; Android launcher is a black square with a green `>` caret.
 
-npm Registry search ranks by relevance, not publish time. The UI labels that clearly. A repo without GitHub Releases shows “no GitHub release” instead of failing.
+npm Registry search ranks by relevance, not publish time. The UI labels that clearly. A repo without GitHub Releases falls back to the latest git tag; with neither, it shows “no GitHub release”.
 
 ## Develop (desktop)
 
