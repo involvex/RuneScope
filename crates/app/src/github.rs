@@ -1,7 +1,10 @@
 //! GitHub REST: repository search, latest release, and tag fallback.
 
 use crate::http::{Cache, GetError, agent, get};
-use crate::model::{Kind, Row, days_ago, form_encode, github_key, github_parts, preview};
+use crate::model::{
+    ActivityWindow, Kind, Row, apply_activity_window, days_ago, form_encode, github_key, github_parts,
+    preview,
+};
 
 use serde::Deserialize;
 
@@ -40,6 +43,7 @@ pub fn search(
     qualifiers: &str,
     extra: &str,
     sort: &str,
+    activity: ActivityWindow,
 ) -> Result<Vec<Row>, String> {
     let mut q = qualifiers.trim().to_string();
     let extra = extra.trim();
@@ -47,8 +51,7 @@ pub fn search(
         q.push(' ');
         q.push_str(extra);
     }
-    q.push_str(" pushed:>=");
-    q.push_str(&days_ago(14));
+    apply_activity_window(&mut q, activity, days_ago);
     let sort = if sort == "stars" { "stars" } else { "updated" };
     let url = format!(
         "https://api.github.com/search/repositories?q={}&sort={sort}&order=desc&per_page=20",

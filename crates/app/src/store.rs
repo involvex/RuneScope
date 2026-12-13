@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use rune::credentials::{CredentialError, Credentials};
 
-use crate::model::{Row, SortMode, SourceFilter};
+use crate::model::{ActivityWindow, Row, SortMode, SourceFilter};
 
 const SERVICE: &str = "dev.runescope.app";
 const ACCOUNT: &str = "github";
@@ -15,6 +15,8 @@ pub struct Prefs {
     pub source: SourceFilter,
     #[serde(default)]
     pub sort: SortMode,
+    #[serde(default)]
+    pub activity: ActivityWindow,
     #[serde(default)]
     pub preset: usize,
 }
@@ -107,7 +109,7 @@ pub fn token_present(dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Kind, Row, SortMode, SourceFilter};
+    use crate::model::{ActivityWindow, Kind, Row, SortMode, SourceFilter};
 
     #[test]
     fn watchlist_round_trip() {
@@ -129,6 +131,7 @@ mod tests {
         let prefs = Prefs {
             source: SourceFilter::Github,
             sort: SortMode::Stars,
+            activity: ActivityWindow::Days30,
             preset: 2,
         };
         save_prefs(&dir, &prefs).unwrap();
