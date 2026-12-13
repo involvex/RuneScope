@@ -17,8 +17,9 @@ struct Ink {
     fill: Color,
 }
 
-pub fn row_list(s: &State, k: &rune_kit::Kit, bookmark: bool) -> El {
-    let rows = visible(s, bookmark);
+/// `discover`: Discover pane (Watch toggle) vs Watchlist pane (Unwatch).
+pub fn row_list(s: &State, k: &rune_kit::Kit, discover: bool) -> El {
+    let rows = visible(s, discover);
     if rows.is_empty() {
         return col()
             .key("list")
@@ -46,21 +47,21 @@ pub fn row_list(s: &State, k: &rune_kit::Kit, bookmark: bool) -> El {
             col().w_full().growth(GrowthSpec::default()).gap(8.0).virtual_rows(
                 count,
                 96.0,
-                move |s: &State, i| visible(s, bookmark)[i].key.clone().into(),
+                move |s: &State, i| visible(s, discover)[i].key.clone().into(),
                 move |s: &State, i| {
-                    let row = &visible(s, bookmark)[i];
+                    let row = &visible(s, discover)[i];
                     let watched = s.watch.iter().any(|w| w.key == row.key);
-                    card(ink, row, bookmark, watched)
+                    card(ink, row, discover, watched)
                 },
             ),
         )
 }
 
-fn visible(s: &State, bookmark: bool) -> Vec<Row> {
-    if bookmark { s.visible_rows() } else { s.visible_watch() }
+fn visible(s: &State, discover: bool) -> Vec<Row> {
+    if discover { s.visible_rows() } else { s.visible_watch() }
 }
 
-fn card(ink: Ink, item: &Row, bookmark: bool, watched: bool) -> El {
+fn card(ink: Ink, item: &Row, discover: bool, watched: bool) -> El {
     let key = item.key.clone();
     let select_key = key.clone();
     let mut line = row()
@@ -88,7 +89,7 @@ fn card(ink: Ink, item: &Row, bookmark: bool, watched: bool) -> El {
                 })
                 .child(text("Notes").font(FONT_UI).color(ink.base)),
         );
-    if bookmark {
+    if discover {
         let watch_key = key.clone();
         let label = if watched { "Watching" } else { "Watch" };
         line = line.child(
