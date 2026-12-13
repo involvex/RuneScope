@@ -1,4 +1,8 @@
-//! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
+//! Background fetches on a multi-slot `Latest` queue.
+//! Discover/boot, Watchlist, Detail, and token jobs each keep their own slot so they do not cancel each other.
+//! Workers do the blocking IO; `apply` lands results on the UI thread.
+
+use rune::{Latest, Waker};
 
 use crate::http::{self, Cache};
 use crate::model::{
@@ -6,6 +10,69 @@ use crate::model::{
 };
 use crate::store;
 use crate::{github, npm};
+
+/// Four independent latest-wins slots (shared worker pool underneath).
+pub struct Jobs {
+    discover: Latest<Outcome>,
+    watch: Latest<Outcome>,
+    detail: Latest<Outcome>,
+    token: Latest<Outcome>,
+}
+
+impl Default for Jobs {
+    fn default() -> Self {
+        Self {
+            discover: Latest::default(),
+            watch: Latest::default(),
+            detail: Latest::default(),
+            token: Latest::default(),
+        }
+    }
+}
+
+impl Jobs {
+    pub fn set_waker(&self, waker: Waker) {
+        self.discover.set_waker(waker.clone());
+        self.watch.set_waker(waker.clone());
+        self.detail.set_waker(waker.clone());
+        self.token.set_waker(waker);
+    }
+
+    pub fn request(&self, job: Job, run: fn(Job) -> Outcome) {
+        match &job {
+            Job::Boot | Job::Discover { .. } => self.discover.request(job, run),
+            Job::RefreshWatch { .. } => self.watch.request(job, run),
+            Job::Detail { .. } => self.detail.request(job, run),
+            Job::SaveToken { .. } | Job::ClearToken => self.token.request(job, run),
+        }
+    }
+
+    /// One ready outcome, prefer discover → watch → detail → token.
+    pub fn take(&self) -> Option<Outcome> {
+        self.discover
+            .take()
+            .or_else(|| self.watch.take())
+            .or_else(|| self.detail.take())
+            .or_else(|| self.token.take())
+    }
+
+    pub fn is_pending(&self) -> bool {
+        self.discover.is_pending()
+            || self.watch.is_pending()
+            || self.detail.is_pending()
+            || self.token.is_pending()
+    }
+
+    #[cfg(test)]
+    pub fn discover_pending(&self) -> bool {
+        self.discover.is_pending()
+    }
+
+    #[cfg(test)]
+    pub fn watch_pending(&self) -> bool {
+        self.watch.is_pending()
+    }
+}
 
 #[derive(Clone)]
 pub enum Job {
@@ -209,7 +276,7 @@ fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
 pub fn apply(state: &mut crate::State, outcome: Outcome) {
     match outcome {
         Outcome::Boot { watch, token_saved, prefs } => {
-            state.boot_refresh_watch = !watch.is_empty();
+            let refresh_watch = !watch.is_empty();
             state.watch = watch;
             state.token_saved = token_saved;
             state.source = prefs.source;
@@ -217,16 +284,15 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
             state.activity = prefs.activity;
             state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
             state.query = rune::TextEdit::new(prefs.query);
-            // Prefs are restored; fill Discover first (`Latest` is single-slot).
-            // A non-empty watchlist refreshes after Discover lands (see Rows).
+            // Prefs are restored; Discover and Watch refresh use separate slots.
             state.request_discover();
+            if refresh_watch {
+                state.request_watch_refresh();
+            }
         }
         Outcome::Rows { rows, status } => {
             state.rows = rows;
             state.status = status;
-            if state.boot_refresh_watch {
-                state.request_watch_refresh();
-            }
         }
         Outcome::Watch { watch, status } => {
             state.watch = watch;
@@ -288,5 +354,31 @@ mod tests {
             }
             _ => panic!("expected Token outcome"),
         }
+    }
+
+    #[test]
+    fn slots_keep_discover_and_watch_independent() {
+        let jobs = Jobs::default();
+        jobs.request(
+            Job::Discover {
+                preset: 0,
+                query: String::new(),
+                token_field: String::new(),
+                sort: SortMode::Updated,
+                source: SourceFilter::All,
+                activity: ActivityWindow::Days14,
+            },
+            run,
+        );
+        jobs.request(
+            Job::RefreshWatch {
+                items: Vec::new(),
+                token_field: String::new(),
+            },
+            run,
+        );
+        assert!(jobs.discover_pending());
+        assert!(jobs.watch_pending());
+        assert!(jobs.is_pending());
     }
 }
