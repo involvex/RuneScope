@@ -19,6 +19,9 @@ pub struct Prefs {
     pub activity: ActivityWindow,
     #[serde(default)]
     pub preset: usize,
+    /// Toolbar free-text query; empty means presets supply the GitHub/npm search strings.
+    #[serde(default)]
+    pub query: String,
 }
 
 pub fn data_dir() -> PathBuf {
@@ -134,9 +137,17 @@ mod tests {
             sort: SortMode::Stars,
             activity: ActivityWindow::Days30,
             preset: 2,
+            query: "rune ui".into(),
         };
         save_prefs(&dir, &prefs).unwrap();
         assert_eq!(load_prefs(&dir), prefs);
+        // Older prefs.json without `query` still loads.
+        std::fs::write(
+            dir.join("prefs.json"),
+            r#"{"source":"All","sort":"Updated","activity":"Days14","preset":0}"#,
+        )
+        .unwrap();
+        assert_eq!(load_prefs(&dir).query, "");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

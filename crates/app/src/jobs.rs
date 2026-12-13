@@ -208,6 +208,7 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
             state.sort = prefs.sort;
             state.activity = prefs.activity;
             state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
+            state.query = rune::TextEdit::new(prefs.query);
         }
         Outcome::Rows { rows, status } => {
             state.rows = rows;

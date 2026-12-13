@@ -50,8 +50,12 @@ pub fn chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
         .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
         .on_press(move |s: &mut State| {
+            let changed = s.preset != index;
             s.preset = index;
             s.persist_prefs();
+            if changed && s.nav == 0 {
+                s.request_discover();
+            }
         })
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
@@ -148,7 +152,7 @@ pub fn discover(s: &State, k: &Kit) -> El {
         .h_full()
         .gap(12.0)
         .child(text("Discover").font(FONT_MD).color(k.c.text_base))
-        .child(text("Source chips skip the other registry. Activity chips set GitHub pushed:>= (Any drops it). Sort follows the chip; npm search stays relevance-ranked, then Stars uses weekly downloads; Name sorts locally.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("Preset chips refetch. Source chips skip the other registry. Activity chips set GitHub pushed:>= (Any drops it). Sort follows the chip; npm search stays relevance-ranked, then Stars uses weekly downloads; Name sorts locally. The search box is remembered.").font(FONT_UI).color(k.c.text_muted))
         .child(chips)
         .child(filters)
         .child(activity)

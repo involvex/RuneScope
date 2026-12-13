@@ -73,12 +73,15 @@ impl State {
                 sort: self.sort,
                 activity: self.activity,
                 preset: self.preset,
+                query: self.query.text.clone(),
             },
         );
     }
 
     /// Queue a Discover fetch that honors the current source / activity chips.
+    /// Persists prefs first so the toolbar query survives the next launch.
     pub fn request_discover(&mut self) {
+        self.persist_prefs();
         let token_field = self.token.text.clone();
         self.status = "Fetching…".into();
         self.jobs.request(
@@ -232,6 +235,54 @@ mod tests {
         assert_eq!(rt.state.activity, ActivityWindow::Any);
         assert!(rt.state.jobs.is_pending(), "activity chip on Discover should refetch");
         assert_eq!(rt.state.status, "Fetching…");
+    }
+
+    #[test]
+    fn preset_chip_refetches_on_discover() {
+        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        assert_eq!(rt.state.preset, 0);
+        let (x, y) = rt.find("preset-1").expect("second preset chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.preset, 1);
+        assert!(rt.state.jobs.is_pending(), "preset chip on Discover should refetch");
+        assert_eq!(rt.state.status, "Fetching…");
+    }
+
+    #[test]
+    fn preset_chip_same_selection_does_not_refetch() {
+        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("preset-0").expect("first preset chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.preset, 0);
+        assert!(!rt.state.jobs.is_pending(), "re-tapping the active preset stays local");
+    }
+
+    #[test]
+    fn boot_apply_restores_saved_query() {
+        use jobs::Outcome;
+        use store::Prefs;
+        let mut state = State::default();
+        assert_eq!(state.query.text, "");
+        jobs::apply(
+            &mut state,
+            Outcome::Boot {
+                watch: Vec::new(),
+                token_saved: false,
+                status: "ok".into(),
+                prefs: Prefs {
+                    query: "tauri plugin".into(),
+                    ..Prefs::default()
+                },
+            },
+        );
+        assert_eq!(state.query.text, "tauri plugin");
+        assert_eq!(state.status, "ok");
     }
 
     #[test]
