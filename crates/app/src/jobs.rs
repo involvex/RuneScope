@@ -287,9 +287,12 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
             state.saved_query = state.query.text.clone();
             // Prefs are restored; Discover and Watch refresh use separate slots when online.
             // Manual Refresh / chips stay ungated. UNKNOWN stays optimistic (not offline).
+            // Offline Boot defers those queues until `on_network_change` sees online again.
             if state.network_offline {
-                state.status = "Offline — use Refresh when connected.".into();
+                state.boot_fetch_deferred = true;
+                state.status = "Offline — will refresh when connected.".into();
             } else {
+                state.boot_fetch_deferred = false;
                 state.request_discover();
                 if refresh_watch {
                     state.request_watch_refresh();
