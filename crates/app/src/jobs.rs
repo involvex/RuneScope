@@ -1,14 +1,20 @@
 //! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
 
 use crate::http::Cache;
-use crate::model::{Kind, PRESETS, Row, SortMode, github_sort_param, merge_kept};
+use crate::model::{Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param, merge_kept};
 use crate::store;
 use crate::{github, npm};
 
 #[derive(Clone)]
 pub enum Job {
     Boot,
-    Discover { preset: usize, query: String, token_field: String, sort: SortMode },
+    Discover {
+        preset: usize,
+        query: String,
+        token_field: String,
+        sort: SortMode,
+        source: SourceFilter,
+    },
     RefreshWatch { items: Vec<Row>, token_field: String },
     Detail { row: Row, token_field: String },
     SaveToken { token: String },
@@ -42,7 +48,9 @@ pub fn run(job: Job) -> Outcome {
             };
             Outcome::Boot { watch, token_saved, status, prefs }
         }
-        Job::Discover { preset, query, token_field, sort } => discover(&dir, preset, &query, &token_field, sort),
+        Job::Discover { preset, query, token_field, sort, source } => {
+            discover(&dir, preset, &query, &token_field, sort, source)
+        }
         Job::RefreshWatch { items, token_field } => refresh(&dir, items, &token_field),
         Job::Detail { row, token_field } => detail(&dir, row, &token_field),
         Job::SaveToken { token } => match store::write_token(&dir, &token) {
@@ -57,26 +65,47 @@ fn token_for(dir: &std::path::Path, field: &str) -> String {
     if field.is_empty() { store::read_token(dir) } else { field.to_string() }
 }
 
-fn discover(dir: &std::path::Path, preset: usize, query: &str, token_field: &str, sort: SortMode) -> Outcome {
+/// Which registries Discover should hit for a source chip.
+pub fn discover_legs(source: SourceFilter) -> (bool, bool) {
+    match source {
+        SourceFilter::All => (true, true),
+        SourceFilter::Github => (true, false),
+        SourceFilter::Npm => (false, true),
+    }
+}
+
+fn discover(
+    dir: &std::path::Path,
+    preset: usize,
+    query: &str,
+    token_field: &str,
+    sort: SortMode,
+    source: SourceFilter,
+) -> Outcome {
     let preset = PRESETS.get(preset).unwrap_or(&PRESETS[0]);
     let mut cache = Cache::load(&store::cache_path(dir));
     let token = token_for(dir, token_field);
     let mut rows = Vec::new();
     let mut notes = Vec::new();
-    match github::search(&mut cache, &token, preset.github, query, github_sort_param(sort)) {
-        Ok(found) => {
-            notes.push(format!("{} repos", found.len()));
-            rows.extend(found);
+    let (want_github, want_npm) = discover_legs(source);
+    if want_github {
+        match github::search(&mut cache, &token, preset.github, query, github_sort_param(sort)) {
+            Ok(found) => {
+                notes.push(format!("{} repos", found.len()));
+                rows.extend(found);
+            }
+            Err(err) => notes.push(format!("GitHub: {err}")),
         }
-        Err(err) => notes.push(format!("GitHub: {err}")),
     }
-    let npm_text = if query.trim().is_empty() { preset.npm.to_string() } else { query.trim().to_string() };
-    match npm::search(&mut cache, &npm_text) {
-        Ok(found) => {
-            notes.push(format!("{} npm (relevance)", found.len()));
-            rows.extend(found);
+    if want_npm {
+        let npm_text = if query.trim().is_empty() { preset.npm.to_string() } else { query.trim().to_string() };
+        match npm::search(&mut cache, &npm_text) {
+            Ok(found) => {
+                notes.push(format!("{} npm (relevance)", found.len()));
+                rows.extend(found);
+            }
+            Err(err) => notes.push(format!("npm: {err}")),
         }
-        Err(err) => notes.push(format!("npm: {err}")),
     }
     let _ = cache.save(&store::cache_path(dir));
     Outcome::Rows { rows, status: notes.join(" · ") }
@@ -175,5 +204,17 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
 fn replace_row(rows: &mut [Row], row: &Row) {
     if let Some(slot) = rows.iter_mut().find(|r| r.key == row.key) {
         *slot = row.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discover_legs_follow_source_chip() {
+        assert_eq!(discover_legs(SourceFilter::All), (true, true));
+        assert_eq!(discover_legs(SourceFilter::Github), (true, false));
+        assert_eq!(discover_legs(SourceFilter::Npm), (false, true));
     }
 }

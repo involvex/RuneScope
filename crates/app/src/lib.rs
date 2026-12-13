@@ -73,6 +73,22 @@ impl State {
             },
         );
     }
+
+    /// Queue a Discover fetch that honors the current source chip.
+    pub fn request_discover(&mut self) {
+        let token_field = self.token.text.clone();
+        self.status = "Fetching…".into();
+        self.jobs.request(
+            jobs::Job::Discover {
+                preset: self.preset,
+                query: self.query.text.clone(),
+                token_field,
+                sort: self.sort,
+                source: self.source,
+            },
+            jobs::run,
+        );
+    }
 }
 
 pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
@@ -152,9 +168,51 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.source, SourceFilter::Npm);
+        assert!(rt.state.jobs.is_pending(), "source chip on Discover should refetch");
+        assert_eq!(rt.state.status, "Fetching…");
         let visible = rt.state.visible_rows();
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].key, "npm:x");
+    }
+
+    #[test]
+    fn watchlist_source_chip_filters_without_discover() {
+        use model::{Kind, Row, SourceFilter};
+        let mut state = State::default();
+        state.nav = 1;
+        state.watch = vec![
+            Row {
+                kind: Kind::Github,
+                key: "gh:a/b".into(),
+                title: "a/b".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 1,
+                date: "2026-01-01".into(),
+            },
+            Row {
+                kind: Kind::Npm,
+                key: "npm:x".into(),
+                title: "x".into(),
+                meta: String::new(),
+                body: String::new(),
+                url: String::new(),
+                stars: 0,
+                date: "2026-02-01".into(),
+            },
+        ];
+        let mut rt = Runtime::new(state, view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("source-github").expect("github source chip");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.source, SourceFilter::Github);
+        assert!(!rt.state.jobs.is_pending(), "watchlist source chip stays local");
+        let visible = rt.state.visible_watch();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].key, "gh:a/b");
     }
 
     #[test]

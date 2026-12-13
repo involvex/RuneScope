@@ -45,19 +45,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(
             Button::new("Refresh")
                 .on_press(|s: &mut State| {
-                    let token_field = s.token.text.clone();
-                    let job = if s.nav == 1 {
-                        Job::RefreshWatch { items: s.watch.clone(), token_field }
+                    if s.nav == 1 {
+                        let token_field = s.token.text.clone();
+                        s.status = "Fetching…".into();
+                        s.jobs.request(
+                            Job::RefreshWatch { items: s.watch.clone(), token_field },
+                            crate::jobs::run,
+                        );
                     } else {
-                        Job::Discover {
-                            preset: s.preset,
-                            query: s.query.text.clone(),
-                            token_field,
-                            sort: s.sort,
-                        }
-                    };
-                    s.status = "Fetching…".into();
-                    s.jobs.request(job, crate::jobs::run);
+                        s.request_discover();
+                    }
                 })
                 .build(&k)
                 .key("refresh"),
