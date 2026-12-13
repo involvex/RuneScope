@@ -18,6 +18,7 @@ pub enum Job {
     RefreshWatch { items: Vec<Row>, token_field: String },
     Detail { row: Row, token_field: String },
     SaveToken { token: String },
+    ClearToken,
 }
 
 pub enum Outcome {
@@ -53,9 +54,29 @@ pub fn run(job: Job) -> Outcome {
         }
         Job::RefreshWatch { items, token_field } => refresh(&dir, items, &token_field),
         Job::Detail { row, token_field } => detail(&dir, row, &token_field),
-        Job::SaveToken { token } => match store::write_token(&dir, &token) {
-            Ok(()) => Outcome::Token { saved: !token.trim().is_empty(), status: "Token saved on this device.".into() },
-            Err(err) => Outcome::Token { saved: false, status: format!("Could not save token: {err}") },
+        Job::SaveToken { token } => {
+            let token = token.trim().to_string();
+            if token.is_empty() {
+                Outcome::Token {
+                    saved: store::token_present(&dir),
+                    status: "Nothing to save. Use Clear token to remove a saved token.".into(),
+                }
+            } else {
+                match store::write_token(&dir, &token) {
+                    Ok(()) => Outcome::Token { saved: true, status: "Token saved on this device.".into() },
+                    Err(err) => Outcome::Token {
+                        saved: store::token_present(&dir),
+                        status: format!("Could not save token: {err}"),
+                    },
+                }
+            }
+        }
+        Job::ClearToken => match store::clear_token(&dir) {
+            Ok(()) => Outcome::Token { saved: false, status: "Token cleared from this device.".into() },
+            Err(err) => Outcome::Token {
+                saved: store::token_present(&dir),
+                status: format!("Could not clear token: {err}"),
+            },
         },
     }
 }
@@ -193,7 +214,8 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
         }
         Outcome::Token { saved, status } => {
             state.token_saved = saved;
-            if saved {
+            // Wipe the field after a successful save or clear so the secret isn't left on screen.
+            if saved || status.starts_with("Token cleared") {
                 state.token.replace_text("");
             }
             state.status = status;
@@ -216,5 +238,28 @@ mod tests {
         assert_eq!(discover_legs(SourceFilter::All), (true, true));
         assert_eq!(discover_legs(SourceFilter::Github), (true, false));
         assert_eq!(discover_legs(SourceFilter::Npm), (false, true));
+    }
+
+    #[test]
+    fn clear_token_job_reports_cleared() {
+        let outcome = run(Job::ClearToken);
+        match outcome {
+            Outcome::Token { saved, status } => {
+                assert!(!saved);
+                assert!(status.contains("cleared"));
+            }
+            _ => panic!("expected Token outcome"),
+        }
+    }
+
+    #[test]
+    fn save_token_empty_keeps_existing_message() {
+        let outcome = run(Job::SaveToken { token: "  ".into() });
+        match outcome {
+            Outcome::Token { status, .. } => {
+                assert!(status.contains("Clear token"));
+            }
+            _ => panic!("expected Token outcome"),
+        }
     }
 }

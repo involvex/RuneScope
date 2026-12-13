@@ -7,7 +7,7 @@ Built with Rune (`create-rune-app`), `rune-kit`, and a Root Access AMOLED/phosph
 
 - **Discover:** GitHub/npm presets (Rust, CLI, Tauri, TypeScript, Bun, Zig, Go, Wasm) plus free-text query. Source chips (All / GitHub / npm) skip the unused registry; sort chips (Updated / Stars / Name).
 - **Watchlist:** Bookmarked repos and packages. Refresh loads GitHub `/releases/latest` and npm `dist-tags` / publish times.
-- **Settings:** Optional GitHub PAT (desktop credential store; Android private file). Anonymous search is rate-limited.
+- **Settings:** Optional GitHub PAT (desktop credential store; Android private file). Save replaces; Clear removes it. Anonymous search is rate-limited.
 - **Look:** Black + phosphor green UI; Android launcher is a black square with a green `>` caret.
 
 npm Registry search ranks by relevance, not publish time. The UI labels that clearly. A repo without GitHub Releases falls back to the latest git tag; with neither, it shows “no GitHub release”.
