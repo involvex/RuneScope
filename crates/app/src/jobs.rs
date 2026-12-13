@@ -1,6 +1,7 @@
 //! Background fetches on a multi-slot `Latest` queue.
 //! Discover/boot, Watchlist, Detail, and token jobs each keep their own slot so they do not cancel each other.
-//! Workers do the blocking IO; `apply` lands results on the UI thread.
+//! Workers share one locked HTTP ETag cache per `cache.json` path. Blocking IO stays off the UI thread;
+//! `apply` lands results on the UI thread.
 
 use rune::{Latest, Waker};
 
