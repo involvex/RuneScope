@@ -16,13 +16,18 @@ use std::process::{Command, ExitCode};
 
 const APP_PACKAGE: &str = "dev.runescope.app";
 const LIB_STEM: &str = "runescope";
-const KOTLIN_FILES: &[&str] = &[
+const RUNE_ANDROID_HOST_DIR: &str = "crates/rune/android/src/main/java/dev/rune";
+/// Fallback when the GitHub contents API is unreachable. Keep in sync with the pinned Rune rev.
+const FALLBACK_KOTLIN_FILES: &[&str] = &[
     "RuneActivity.kt",
     "RuneClipboard.kt",
     "RuneClipboardProvider.kt",
+    "RuneCredentials.kt",
     "RuneDisplayFeatures.kt",
     "RuneInputConnection.kt",
+    "RuneMediaPlayer.kt",
     "RuneSelectionOverlay.kt",
+    "RuneSpellChecker.kt",
     "RuneUserPresence.kt",
     "RuneView.kt",
 ];
@@ -135,8 +140,20 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
     fs::create_dir_all(out.join("dex")).map_err(io_err)?;
 
     let kt_dir = ensure_kotlin_host(&root, &rev)?;
+    let kt_sources = kotlin_sources_in(&kt_dir)?;
+    if kt_sources.is_empty() {
+        return Err(format!(
+            "no Kotlin host sources under {}; expected *.kt from {}",
+            kt_dir.display(),
+            RUNE_ANDROID_HOST_DIR
+        ));
+    }
     let kotlinc_bin = resolve_kotlinc()?;
-    println!("Compiling Kotlin host (dev.rune) with {}...", kotlinc_bin.display());
+    println!(
+        "Compiling Kotlin host (dev.rune, {} files) with {}...",
+        kt_sources.len(),
+        kotlinc_bin.display()
+    );
     let classes_jar = out.join("classes.jar");
     let mut kotlinc = command_path(&kotlinc_bin);
     kotlinc
@@ -146,8 +163,8 @@ fn run_android(abi: &str, release: bool) -> Result<(), String> {
         .arg("11")
         .arg("-d")
         .arg(&classes_jar);
-    for name in KOTLIN_FILES {
-        kotlinc.arg(kt_dir.join(name));
+    for path in &kt_sources {
+        kotlinc.arg(path);
     }
     run_cmd(&mut kotlinc)?;
 
@@ -335,21 +352,102 @@ fn cargo_target_dir(root: &Path) -> PathBuf {
 
 fn ensure_kotlin_host(root: &Path, rev: &str) -> Result<PathBuf, String> {
     let cache = cargo_target_dir(root).join(format!("android-host/{rev}/dev/rune"));
+    let names = list_kotlin_host_files(rev)?;
     let marker = cache.join(".ok");
-    if marker.is_file() {
+    let marker_body = names.join("\n");
+    let cache_complete = marker.is_file()
+        && fs::read_to_string(&marker).unwrap_or_default().trim() == marker_body.trim()
+        && names.iter().all(|name| cache.join(name).is_file());
+    if cache_complete {
         return Ok(cache);
     }
     fs::create_dir_all(&cache).map_err(io_err)?;
-    println!("Fetching Kotlin host at rev {rev}...");
-    for name in KOTLIN_FILES {
+    println!("Fetching Kotlin host at rev {rev} ({} files)...", names.len());
+    for name in &names {
         let url = format!(
-            "https://raw.githubusercontent.com/anomalyco/rune/{rev}/crates/rune/android/src/main/java/dev/rune/{name}"
+            "https://raw.githubusercontent.com/anomalyco/rune/{rev}/{RUNE_ANDROID_HOST_DIR}/{name}"
         );
         let body = http_get(&url)?;
         fs::write(cache.join(name), body).map_err(io_err)?;
     }
-    fs::write(&marker, b"ok").map_err(io_err)?;
+    // Drop stale .kt files left from an older incomplete allowlist for this rev.
+    for entry in fs::read_dir(&cache).map_err(io_err)? {
+        let path = entry.map_err(io_err)?.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("kt") {
+            continue;
+        }
+        let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !names.iter().any(|n| n == file_name) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+    fs::write(&marker, marker_body.as_bytes()).map_err(io_err)?;
     Ok(cache)
+}
+
+fn list_kotlin_host_files(rev: &str) -> Result<Vec<String>, String> {
+    let url = format!(
+        "https://api.github.com/repos/anomalyco/rune/contents/{RUNE_ANDROID_HOST_DIR}?ref={rev}"
+    );
+    match http_get_github_json(&url) {
+        Ok(body) => {
+            let names = kotlin_names_from_contents_json(&body);
+            if names.is_empty() {
+                Err(format!(
+                    "GitHub contents listing for rev {rev} returned no .kt files under {RUNE_ANDROID_HOST_DIR}"
+                ))
+            } else {
+                Ok(names)
+            }
+        }
+        Err(err) => {
+            eprintln!("warning: {err}; using fallback Kotlin host file list");
+            Ok(FALLBACK_KOTLIN_FILES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect())
+        }
+    }
+}
+
+fn kotlin_sources_in(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut paths = fs::read_dir(dir)
+        .map_err(io_err)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("kt"))
+        .collect::<Vec<_>>();
+    paths.sort();
+    Ok(paths)
+}
+
+/// Pull `"name": "….kt"` entries from a GitHub contents API array (no JSON crate).
+fn kotlin_names_from_contents_json(body: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut rest = body;
+    while let Some(idx) = rest.find("\"name\"") {
+        rest = &rest[idx + "\"name\"".len()..];
+        let Some(colon) = rest.find(':') else {
+            break;
+        };
+        rest = &rest[colon + 1..];
+        let Some(quote) = rest.find('"') else {
+            break;
+        };
+        rest = &rest[quote + 1..];
+        let Some(end) = rest.find('"') else {
+            break;
+        };
+        let name = &rest[..end];
+        rest = &rest[end + 1..];
+        if name.ends_with(".kt") && !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    names
 }
 
 fn http_get(url: &str) -> Result<Vec<u8>, String> {
@@ -365,6 +463,28 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
         ));
     }
     Ok(output.stdout)
+}
+
+fn http_get_github_json(url: &str) -> Result<String, String> {
+    // GitHub requires a User-Agent; Accept keeps the contents schema stable.
+    let output = Command::new("curl")
+        .args([
+            "-fsSL",
+            "-H",
+            "User-Agent: runescope-xtask",
+            "-H",
+            "Accept: application/vnd.github+json",
+            url,
+        ])
+        .output()
+        .map_err(|err| format!("curl failed: {err}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "curl {url} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|err| format!("GitHub JSON was not UTF-8: {err}"))
 }
 
 fn find_ndk(sdk: &Path) -> Result<PathBuf, String> {
@@ -584,4 +704,41 @@ fn run_cmd(cmd: &mut Command) -> Result<(), String> {
 
 fn io_err(err: std::io::Error) -> String {
     err.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_kotlin_names_from_contents_json() {
+        let body = r#"[
+          {"name":"RuneActivity.kt","type":"file"},
+          {"name":"README.md","type":"file"},
+          {"name":"RuneCredentials.kt","type":"file"},
+          {"name":"nested","type":"dir"}
+        ]"#;
+        assert_eq!(
+            kotlin_names_from_contents_json(body),
+            vec![
+                "RuneActivity.kt".to_string(),
+                "RuneCredentials.kt".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn fallback_list_includes_post_pin_host_files() {
+        for required in [
+            "RuneCredentials.kt",
+            "RuneMediaPlayer.kt",
+            "RuneSpellChecker.kt",
+            "RuneView.kt",
+        ] {
+            assert!(
+                FALLBACK_KOTLIN_FILES.contains(&required),
+                "missing {required} in FALLBACK_KOTLIN_FILES"
+            );
+        }
+    }
 }
