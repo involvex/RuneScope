@@ -90,7 +90,8 @@ pub fn write_token(dir: &Path, token: &str) -> Result<(), String> {
 /// Remove a saved GitHub token from the credential store and any Android fallback file.
 pub fn clear_token(dir: &Path) -> Result<(), String> {
     match Credentials::system().delete(SERVICE) {
-        Ok(()) => {
+        // `Ok(true)` deleted an entry; `Ok(false)` means nothing was stored (idempotent).
+        Ok(_) => {
             let _ = std::fs::remove_file(dir.join("github.token"));
             Ok(())
         }
