@@ -4,7 +4,7 @@ mod list;
 mod settings;
 
 use rune::{El, ScrollSpec, Spring, TextStyle, col, el, row, text};
-use rune_kit::{Button, Kit};
+use rune_kit::{Button, Kit, Link};
 
 use crate::model::{
     ActivityWindow, Kind, PRESETS, Row, SortMode, SourceFilter, activity_triggers_fetch, github_sort_param,
@@ -209,8 +209,8 @@ pub fn detail(s: &State, k: &Kit, compact: bool) -> El {
     if !url.is_empty() {
         let open = url.clone();
         pane = pane.child(
-            Button::new("Open")
-                .on_press_tx(move |_s: &mut State, tx| { let _ = tx.open_url(&open); })
+            Link::new("Open")
+                .href(open)
                 .build(k)
                 .key("open-link"),
         );

@@ -53,7 +53,7 @@ rune check --pins-only   # when rune-cli is installed
 
 ## Rune pin
 
-Pinned to Rune revision `35244aa0bb7c`. Update `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
+Pinned to Rune revision `89d88abc8370`. Update `rune`, `rune-kit`, `rune-theme-opencode`, and every `[patch.crates-io]` entry together, then run `rune check --pins-only`.
 
 ## Agent skills
 
