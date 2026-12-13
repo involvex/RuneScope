@@ -10,7 +10,7 @@ mod theme;
 mod ui;
 mod view;
 
-use rune::{AppSpec, TextEdit, Tx};
+use rune::{App, AppSpec, NetworkStatus, TextEdit, Tx};
 
 pub use view::view;
 
@@ -33,6 +33,9 @@ pub struct State {
     pub selected: Option<String>,
     pub show_detail: bool,
     pub booted: bool,
+    /// True only when the host reports a clear offline path (`NetworkStatus::is_offline`).
+    /// `UNKNOWN` stays optimistic online, matching Rune's default.
+    pub network_offline: bool,
     /// Multi-slot `Latest` queue (Discover/boot, Watch, Detail, token).
     pub jobs: jobs::Jobs,
 }
@@ -55,6 +58,7 @@ impl Default for State {
             selected: None,
             show_detail: false,
             booted: false,
+            network_offline: false,
             jobs: jobs::Jobs::default(),
         }
     }
@@ -134,6 +138,19 @@ pub fn app_spec(size: (f32, f32)) -> AppSpec<State> {
 
 pub fn desktop_spec() -> AppSpec<State> {
     app_spec((1100.0, 720.0))
+}
+
+/// Spec plus network hook so Boot can skip Discover/Watch when clearly offline.
+pub fn app(size: (f32, f32)) -> App<State> {
+    App::new(app_spec(size)).on_network_change(on_network_change)
+}
+
+pub fn desktop_app() -> App<State> {
+    app((1100.0, 720.0))
+}
+
+fn on_network_change(s: &mut State, status: NetworkStatus, _: &mut Tx) {
+    s.network_offline = status.is_offline();
 }
 
 fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
@@ -381,6 +398,68 @@ mod tests {
     }
 
     #[test]
+    fn boot_skips_discover_and_watch_when_offline() {
+        use jobs::Outcome;
+        use model::{ActivityWindow, Kind, Row, SortMode, SourceFilter};
+        use store::Prefs;
+        let watched = Row {
+            kind: Kind::Github,
+            key: "gh:a/b".into(),
+            title: "a/b".into(),
+            meta: String::new(),
+            body: String::new(),
+            url: String::new(),
+            stars: 1,
+            date: "2026-01-01".into(),
+        };
+        let mut state = State::default();
+        state.network_offline = true;
+        jobs::apply(
+            &mut state,
+            Outcome::Boot {
+                watch: vec![watched],
+                token_saved: true,
+                prefs: Prefs {
+                    source: SourceFilter::Npm,
+                    sort: SortMode::Name,
+                    activity: ActivityWindow::Any,
+                    preset: 2,
+                    query: "left-pad".into(),
+                },
+            },
+        );
+        assert_eq!(state.watch.len(), 1);
+        assert!(state.token_saved);
+        assert_eq!(state.query.text, "left-pad");
+        assert_eq!(state.saved_query, "left-pad");
+        assert_eq!(state.source, SourceFilter::Npm);
+        assert_eq!(state.sort, SortMode::Name);
+        assert_eq!(state.activity, ActivityWindow::Any);
+        assert_eq!(state.preset, 2);
+        assert!(!state.jobs.discover_pending(), "offline Boot skips Discover");
+        assert!(!state.jobs.watch_pending(), "offline Boot skips Watch refresh");
+        assert!(!state.jobs.is_pending());
+        assert!(state.status.contains("Offline"), "status explains the skip: {}", state.status);
+    }
+
+    #[test]
+    fn network_change_sets_offline_flag() {
+        let mut state = State::default();
+        assert!(!state.network_offline);
+        on_network_change(&mut state, NetworkStatus::OFFLINE, &mut Tx::default());
+        assert!(state.network_offline);
+        on_network_change(
+            &mut state,
+            NetworkStatus::online_with(rune::NetworkKind::Wifi),
+            &mut Tx::default(),
+        );
+        assert!(!state.network_offline);
+        // UNKNOWN stays optimistic online (not "clearly offline").
+        on_network_change(&mut state, NetworkStatus::UNKNOWN, &mut Tx::default());
+        assert!(!state.network_offline);
+    }
+
+    #[test]
     fn discover_rows_do_not_queue_watch_refresh() {
         use jobs::Outcome;
         let mut state = State::default();
@@ -516,7 +595,7 @@ mod tests {
 
 #[cfg(target_os = "android")]
 pub fn start() {
-    rune::App::new(app_spec((390.0, 844.0))).run();
+    app((390.0, 844.0)).run();
 }
 
 #[cfg(target_os = "android")]

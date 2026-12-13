@@ -284,10 +284,16 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
             state.activity = prefs.activity;
             state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
             state.query = rune::TextEdit::new(prefs.query);
-            // Prefs are restored; Discover and Watch refresh use separate slots.
-            state.request_discover();
-            if refresh_watch {
-                state.request_watch_refresh();
+            state.saved_query = state.query.text.clone();
+            // Prefs are restored; Discover and Watch refresh use separate slots when online.
+            // Manual Refresh / chips stay ungated. UNKNOWN stays optimistic (not offline).
+            if state.network_offline {
+                state.status = "Offline — use Refresh when connected.".into();
+            } else {
+                state.request_discover();
+                if refresh_watch {
+                    state.request_watch_refresh();
+                }
             }
         }
         Outcome::Rows { rows, status } => {
