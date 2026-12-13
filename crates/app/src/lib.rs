@@ -45,7 +45,7 @@ impl Default for State {
             query: TextEdit::new(""),
             token: TextEdit::new(""),
             token_saved: false,
-            status: "Refresh to search GitHub and npm.".into(),
+            status: "Starting…".into(),
             rows: Vec::new(),
             watch: Vec::new(),
             selected: None,
@@ -264,8 +264,9 @@ mod tests {
     }
 
     #[test]
-    fn boot_apply_restores_saved_query() {
+    fn boot_apply_restores_saved_query_and_queues_discover() {
         use jobs::Outcome;
+        use model::{ActivityWindow, SortMode, SourceFilter};
         use store::Prefs;
         let mut state = State::default();
         assert_eq!(state.query.text, "");
@@ -274,15 +275,22 @@ mod tests {
             Outcome::Boot {
                 watch: Vec::new(),
                 token_saved: false,
-                status: "ok".into(),
                 prefs: Prefs {
+                    source: SourceFilter::Github,
+                    sort: SortMode::Stars,
+                    activity: ActivityWindow::Days30,
+                    preset: 1,
                     query: "tauri plugin".into(),
-                    ..Prefs::default()
                 },
             },
         );
         assert_eq!(state.query.text, "tauri plugin");
-        assert_eq!(state.status, "ok");
+        assert_eq!(state.source, SourceFilter::Github);
+        assert_eq!(state.sort, SortMode::Stars);
+        assert_eq!(state.activity, ActivityWindow::Days30);
+        assert_eq!(state.preset, 1);
+        assert!(state.jobs.is_pending(), "Boot should queue Discover");
+        assert_eq!(state.status, "Fetching…");
     }
 
     #[test]

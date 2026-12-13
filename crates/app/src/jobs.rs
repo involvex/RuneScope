@@ -28,7 +28,6 @@ pub enum Outcome {
     Boot {
         watch: Vec<Row>,
         token_saved: bool,
-        status: String,
         prefs: store::Prefs,
     },
     Rows { rows: Vec<Row>, status: String },
@@ -45,12 +44,7 @@ pub fn run(job: Job) -> Outcome {
             let watch = store::load_watch(&dir);
             let prefs = store::load_prefs(&dir);
             let token_saved = store::token_present(&dir);
-            let status = if watch.is_empty() {
-                "Watchlist is empty. Discover something and bookmark it.".into()
-            } else {
-                format!("{} watched", watch.len())
-            };
-            Outcome::Boot { watch, token_saved, status, prefs }
+            Outcome::Boot { watch, token_saved, prefs }
         }
         Job::Discover { preset, query, token_field, sort, source, activity } => {
             discover(&dir, preset, &query, &token_field, sort, source, activity)
@@ -214,15 +208,16 @@ fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
 
 pub fn apply(state: &mut crate::State, outcome: Outcome) {
     match outcome {
-        Outcome::Boot { watch, token_saved, status, prefs } => {
+        Outcome::Boot { watch, token_saved, prefs } => {
             state.watch = watch;
             state.token_saved = token_saved;
-            state.status = status;
             state.source = prefs.source;
             state.sort = prefs.sort;
             state.activity = prefs.activity;
             state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
             state.query = rune::TextEdit::new(prefs.query);
+            // Prefs are restored; fill Discover with the same chips Refresh would use.
+            state.request_discover();
         }
         Outcome::Rows { rows, status } => {
             state.rows = rows;
