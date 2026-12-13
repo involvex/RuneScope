@@ -20,6 +20,10 @@ pub const FONT_MD: TextStyle = TextStyle::new(14.0, 600.0).lh(19.0).tracking(-0.
 pub const SPRING: Spring = Spring::new(0.28, 0.0);
 pub const RADIUS: f32 = 2.0;
 
+fn chip_h(compact: bool) -> f32 {
+    if compact { 36.0 } else { 28.0 }
+}
+
 pub fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
     let bg = if selected { k.c.layer_01 } else { k.c.bg_base.alpha(0.0) };
     row()
@@ -40,10 +44,10 @@ pub fn nav_item(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(if selected { k.c.text_base } else { k.c.text_muted }))
 }
 
-pub fn chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
+pub fn chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize, compact: bool) -> El {
     el()
         .key(key)
-        .h(28.0)
+        .h(chip_h(compact))
         .px(10.0)
         .center()
         .radius(RADIUS)
@@ -60,10 +64,10 @@ pub fn chip(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
 
-fn source_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: SourceFilter) -> El {
+fn source_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: SourceFilter, compact: bool) -> El {
     el()
         .key(key)
-        .h(28.0)
+        .h(chip_h(compact))
         .px(10.0)
         .center()
         .radius(RADIUS)
@@ -80,10 +84,10 @@ fn source_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: SourceFi
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
 
-fn sort_chip(k: &Kit, label: &str, key: &str, selected: bool, mode: SortMode) -> El {
+fn sort_chip(k: &Kit, label: &str, key: &str, selected: bool, mode: SortMode, compact: bool) -> El {
     el()
         .key(key)
-        .h(28.0)
+        .h(chip_h(compact))
         .px(10.0)
         .center()
         .radius(RADIUS)
@@ -101,11 +105,11 @@ fn sort_chip(k: &Kit, label: &str, key: &str, selected: bool, mode: SortMode) ->
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
 
-fn activity_chip(k: &Kit, window: ActivityWindow, selected: bool) -> El {
+fn activity_chip(k: &Kit, window: ActivityWindow, selected: bool, compact: bool) -> El {
     let key = format!("activity-{}", window.label().to_ascii_lowercase());
     el()
         .key(key)
-        .h(28.0)
+        .h(chip_h(compact))
         .px(10.0)
         .center()
         .radius(RADIUS)
@@ -122,61 +126,63 @@ fn activity_chip(k: &Kit, window: ActivityWindow, selected: bool) -> El {
         .child(text(window.label()).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
 
-pub fn discover(s: &State, k: &Kit) -> El {
-    let mut chips = row().gap(6.0).w_full();
+pub fn discover(s: &State, k: &Kit, compact: bool) -> El {
+    let mut chips = row().gap(6.0);
     for (i, preset) in PRESETS.iter().enumerate() {
-        chips = chips.child(chip(k, preset.label, &format!("preset-{i}"), s.preset == i, i));
+        chips = chips.child(chip(k, preset.label, &format!("preset-{i}"), s.preset == i, i, compact));
     }
+    let presets = el()
+        .key("presets")
+        .w_full()
+        .h(chip_h(compact))
+        .scroll_x()
+        .child(chips);
     let filters = row()
         .key("filters")
         .gap(6.0)
         .w_full()
-        .child(source_chip(k, "All", "source-all", s.source == SourceFilter::All, SourceFilter::All))
-        .child(source_chip(k, "GitHub", "source-github", s.source == SourceFilter::Github, SourceFilter::Github))
-        .child(source_chip(k, "npm", "source-npm", s.source == SourceFilter::Npm, SourceFilter::Npm))
+        .child(source_chip(k, "All", "source-all", s.source == SourceFilter::All, SourceFilter::All, compact))
+        .child(source_chip(k, "GitHub", "source-github", s.source == SourceFilter::Github, SourceFilter::Github, compact))
+        .child(source_chip(k, "npm", "source-npm", s.source == SourceFilter::Npm, SourceFilter::Npm, compact))
         .child(el().w(12.0).h(1.0))
-        .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated))
-        .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars))
-        .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name));
+        .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated, compact))
+        .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars, compact))
+        .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name, compact));
     let activity = row()
         .key("activity")
         .gap(6.0)
         .w_full()
-        .child(activity_chip(k, ActivityWindow::Days7, s.activity == ActivityWindow::Days7))
-        .child(activity_chip(k, ActivityWindow::Days14, s.activity == ActivityWindow::Days14))
-        .child(activity_chip(k, ActivityWindow::Days30, s.activity == ActivityWindow::Days30))
-        .child(activity_chip(k, ActivityWindow::Days90, s.activity == ActivityWindow::Days90))
-        .child(activity_chip(k, ActivityWindow::Any, s.activity == ActivityWindow::Any));
+        .child(activity_chip(k, ActivityWindow::Days7, s.activity == ActivityWindow::Days7, compact))
+        .child(activity_chip(k, ActivityWindow::Days14, s.activity == ActivityWindow::Days14, compact))
+        .child(activity_chip(k, ActivityWindow::Days30, s.activity == ActivityWindow::Days30, compact))
+        .child(activity_chip(k, ActivityWindow::Days90, s.activity == ActivityWindow::Days90, compact))
+        .child(activity_chip(k, ActivityWindow::Any, s.activity == ActivityWindow::Any, compact));
     col()
         .w_full()
         .h_full()
         .gap(12.0)
-        .child(text("Discover").font(FONT_MD).color(k.c.text_base))
-        .child(text("Preset chips refetch. Source chips skip the other registry. Activity chips set GitHub pushed:>= (Any drops it). Sort follows the chip; npm search stays relevance-ranked, then Stars uses weekly downloads; Name sorts locally. The search box is saved as you type.").font(FONT_UI).color(k.c.text_muted))
-        .child(chips)
+        .child(presets)
         .child(filters)
         .child(activity)
         .child(row_list(s, k, true))
 }
 
-pub fn watchlist(s: &State, k: &Kit) -> El {
+pub fn watchlist(s: &State, k: &Kit, compact: bool) -> El {
     let filters = row()
         .key("watch-filters")
         .gap(6.0)
         .w_full()
-        .child(source_chip(k, "All", "source-all", s.source == SourceFilter::All, SourceFilter::All))
-        .child(source_chip(k, "GitHub", "source-github", s.source == SourceFilter::Github, SourceFilter::Github))
-        .child(source_chip(k, "npm", "source-npm", s.source == SourceFilter::Npm, SourceFilter::Npm))
+        .child(source_chip(k, "All", "source-all", s.source == SourceFilter::All, SourceFilter::All, compact))
+        .child(source_chip(k, "GitHub", "source-github", s.source == SourceFilter::Github, SourceFilter::Github, compact))
+        .child(source_chip(k, "npm", "source-npm", s.source == SourceFilter::Npm, SourceFilter::Npm, compact))
         .child(el().w(12.0).h(1.0))
-        .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated))
-        .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars))
-        .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name));
+        .child(sort_chip(k, "Updated", "sort-updated", s.sort == SortMode::Updated, SortMode::Updated, compact))
+        .child(sort_chip(k, "Stars", "sort-stars", s.sort == SortMode::Stars, SortMode::Stars, compact))
+        .child(sort_chip(k, "Name", "sort-name", s.sort == SortMode::Name, SortMode::Name, compact));
     col()
         .w_full()
         .h_full()
         .gap(12.0)
-        .child(text("Watchlist").font(FONT_MD).color(k.c.text_base))
-        .child(text("Refresh loads GitHub releases and npm dist-tags. A repo with only tags shows the latest tag.").font(FONT_UI).color(k.c.text_muted))
         .child(filters)
         .child(row_list(s, k, false))
 }
@@ -236,7 +242,8 @@ pub fn kind_label(kind: Kind) -> &'static str {
 pub fn tab(k: &Kit, label: &str, key: &str, selected: bool, index: usize) -> El {
     el()
         .key(key)
-        .h(32.0)
+        .h(36.0)
+        .grow(1.0)
         .px(10.0)
         .center()
         .radius(RADIUS)

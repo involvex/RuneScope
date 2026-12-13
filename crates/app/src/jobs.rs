@@ -197,7 +197,7 @@ fn discover(
         let npm_text = if query.trim().is_empty() { preset.npm.to_string() } else { query.trim().to_string() };
         match npm::search(&mut cache, &npm_text) {
             Ok(found) => {
-                notes.push(format!("{} npm (relevance)", found.len()));
+                notes.push(format!("{} npm", found.len()));
                 rows.extend(found);
             }
             Err(err) => notes.push(format!("npm: {err}")),
