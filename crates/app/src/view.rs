@@ -3,7 +3,6 @@
 use rune::{Cx, El, col, el, row, spacer, text, text_input};
 use rune_kit::Button;
 
-use crate::jobs::Job;
 use crate::ui::{self, FONT_MD, FONT_UI};
 use crate::State;
 
@@ -46,12 +45,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             Button::new("Refresh")
                 .on_press(|s: &mut State| {
                     if s.nav == 1 {
-                        let token_field = s.token.text.clone();
-                        s.status = "Fetching…".into();
-                        s.jobs.request(
-                            Job::RefreshWatch { items: s.watch.clone(), token_field },
-                            crate::jobs::run,
-                        );
+                        s.request_watch_refresh();
                     } else {
                         s.request_discover();
                     }
