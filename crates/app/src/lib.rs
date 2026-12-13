@@ -23,6 +23,8 @@ pub struct State {
     pub sort: model::SortMode,
     pub activity: model::ActivityWindow,
     pub query: TextEdit,
+    /// Last toolbar query written to `prefs.json` (skips redundant per-frame writes).
+    pub saved_query: String,
     pub token: TextEdit,
     pub token_saved: bool,
     pub status: String,
@@ -45,6 +47,7 @@ impl Default for State {
             sort: model::SortMode::Updated,
             activity: model::ActivityWindow::Days14,
             query: TextEdit::new(""),
+            saved_query: String::new(),
             token: TextEdit::new(""),
             token_saved: false,
             status: "Starting…".into(),
@@ -68,7 +71,8 @@ impl State {
         model::filter_sort(&self.watch, self.source, self.sort)
     }
 
-    pub fn persist_prefs(&self) {
+    pub fn persist_prefs(&mut self) {
+        let query = self.query.text.clone();
         let _ = store::save_prefs(
             &store::data_dir(),
             &store::Prefs {
@@ -76,9 +80,18 @@ impl State {
                 sort: self.sort,
                 activity: self.activity,
                 preset: self.preset,
-                query: self.query.text.clone(),
+                query: query.clone(),
             },
         );
+        self.saved_query = query;
+    }
+
+    /// Persist prefs when the toolbar query changed since the last write.
+    /// `text_input` `on_edit` is only a lens, so typing is flushed from `poll`.
+    pub fn persist_query_if_changed(&mut self) {
+        if self.query.text != self.saved_query {
+            self.persist_prefs();
+        }
     }
 
     /// Queue a Discover fetch that honors the current source / activity chips.
@@ -133,6 +146,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.jobs.request(jobs::Job::Boot, jobs::run);
         changed = true;
     }
+    s.persist_query_if_changed();
     if let Some(outcome) = s.jobs.take() {
         jobs::apply(s, outcome);
         tx.instant();
@@ -302,6 +316,7 @@ mod tests {
             },
         );
         assert_eq!(state.query.text, "tauri plugin");
+        assert_eq!(state.saved_query, "tauri plugin");
         assert_eq!(state.source, SourceFilter::Github);
         assert_eq!(state.sort, SortMode::Stars);
         assert_eq!(state.activity, ActivityWindow::Days30);
@@ -309,6 +324,23 @@ mod tests {
         assert!(!state.boot_refresh_watch, "empty watchlist skips boot Watch refresh");
         assert!(state.jobs.is_pending(), "Boot should queue Discover");
         assert_eq!(state.status, "Fetching…");
+    }
+
+    #[test]
+    fn typing_query_persists_prefs_without_discover() {
+        let mut state = State::default();
+        assert_eq!(state.saved_query, "");
+        state.query = TextEdit::new("phosphor");
+        state.persist_query_if_changed();
+        assert_eq!(state.saved_query, "phosphor");
+        assert_eq!(store::load_prefs(&store::data_dir()).query, "phosphor");
+        // Unchanged text does not rewrite (saved_query already matches).
+        state.persist_query_if_changed();
+        assert_eq!(state.saved_query, "phosphor");
+        state.query = TextEdit::new("phosphor green");
+        state.persist_query_if_changed();
+        assert_eq!(state.saved_query, "phosphor green");
+        assert_eq!(store::load_prefs(&store::data_dir()).query, "phosphor green");
     }
 
     #[test]
