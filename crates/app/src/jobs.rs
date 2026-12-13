@@ -1,6 +1,6 @@
 //! One latest-wins fetch. The worker does the blocking IO; `apply` lands it on the UI thread.
 
-use crate::http::Cache;
+use crate::http::{self, Cache};
 use crate::model::{
     ActivityWindow, Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param, merge_kept,
 };
@@ -113,6 +113,7 @@ fn discover(
     let mut rows = Vec::new();
     let mut notes = Vec::new();
     let (want_github, want_npm) = discover_legs(source);
+    let mut github_remaining = None;
     if want_github {
         match github::search(
             &mut cache,
@@ -122,8 +123,9 @@ fn discover(
             github_sort_param(sort),
             activity,
         ) {
-            Ok(found) => {
+            Ok((found, remaining)) => {
                 notes.push(format!("{} repos", found.len()));
+                github_remaining = remaining;
                 rows.extend(found);
             }
             Err(err) => notes.push(format!("GitHub: {err}")),
@@ -140,7 +142,10 @@ fn discover(
         }
     }
     let _ = cache.save(&store::cache_path(dir));
-    Outcome::Rows { rows, status: notes.join(" · ") }
+    Outcome::Rows {
+        rows,
+        status: http::with_github_quota(notes.join(" · "), github_remaining),
+    }
 }
 
 fn refresh(dir: &std::path::Path, items: Vec<Row>, token_field: &str) -> Outcome {
@@ -149,6 +154,7 @@ fn refresh(dir: &std::path::Path, items: Vec<Row>, token_field: &str) -> Outcome
     let mut watch = Vec::new();
     let mut failed = 0u32;
     let mut stopped = None;
+    let mut github_remaining = None;
     for row in items {
         if stopped.is_some() {
             watch.push(row);
@@ -156,10 +162,15 @@ fn refresh(dir: &std::path::Path, items: Vec<Row>, token_field: &str) -> Outcome
         }
         let next = match row.kind {
             Kind::Github => github::release(&mut cache, &token, &row.key),
-            Kind::Npm => npm::package(&mut cache, &row.key),
+            Kind::Npm => npm::package(&mut cache, &row.key).map(|r| (r, None)),
         };
         match next {
-            Ok(updated) => watch.push(merge_kept(&row, updated)),
+            Ok((updated, remaining)) => {
+                if remaining.is_some() {
+                    github_remaining = remaining;
+                }
+                watch.push(merge_kept(&row, updated));
+            }
             Err(err) if err.contains("rate limit") => {
                 stopped = Some(err);
                 watch.push(row);
@@ -172,12 +183,15 @@ fn refresh(dir: &std::path::Path, items: Vec<Row>, token_field: &str) -> Outcome
     }
     let _ = cache.save(&store::cache_path(dir));
     let _ = store::save_watch(dir, &watch);
-    let status = match stopped {
+    let base = match stopped {
         Some(err) => err,
         None if failed == 0 => format!("Refreshed {}", watch.len()),
         None => format!("Refreshed {}, {failed} kept previous", watch.len()),
     };
-    Outcome::Watch { watch, status }
+    Outcome::Watch {
+        watch,
+        status: http::with_github_quota(base, github_remaining),
+    }
 }
 
 fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
@@ -185,13 +199,13 @@ fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
     let token = token_for(dir, token_field);
     let result = match row.kind {
         Kind::Github => github::release(&mut cache, &token, &row.key),
-        Kind::Npm => npm::package(&mut cache, &row.key),
+        Kind::Npm => npm::package(&mut cache, &row.key).map(|r| (r, None)),
     };
     let _ = cache.save(&store::cache_path(dir));
     match result {
-        Ok(updated) => {
+        Ok((updated, remaining)) => {
             let merged = merge_kept(&row, updated);
-            let status = merged.meta.clone();
+            let status = http::with_github_quota(merged.meta.clone(), remaining);
             Outcome::Detail { row: merged, status }
         }
         Err(err) => Outcome::Detail { status: err, row },

@@ -44,7 +44,7 @@ pub fn search(
     extra: &str,
     sort: &str,
     activity: ActivityWindow,
-) -> Result<Vec<Row>, String> {
+) -> Result<(Vec<Row>, Option<u32>), String> {
     let mut q = qualifiers.trim().to_string();
     let extra = extra.trim();
     if !extra.is_empty() {
@@ -58,14 +58,19 @@ pub fn search(
         form_encode(&q)
     );
     let fetched = get(&agent(), cache, &url, &gh_headers(token)).map_err(|e| e.to_string())?;
-    parse_search(&fetched.body).map_err(|e| format!("GitHub search: {e}"))
+    let rows = parse_search(&fetched.body).map_err(|e| format!("GitHub search: {e}"))?;
+    Ok((rows, fetched.remaining))
 }
 
-pub fn release(cache: &mut Cache, token: &str, key: &str) -> Result<Row, String> {
+/// Latest release (or tag fallback), plus GitHub rate-limit remaining when reported.
+pub fn release(cache: &mut Cache, token: &str, key: &str) -> Result<(Row, Option<u32>), String> {
     let (owner, repo) = github_parts(key).ok_or_else(|| "not a GitHub watch key".to_string())?;
     let url = format!("https://api.github.com/repos/{owner}/{repo}/releases/latest");
     match get(&agent(), cache, &url, &gh_headers(token)) {
-        Ok(fetched) => parse_release(key, &fetched.body).map_err(|e| format!("release: {e}")),
+        Ok(fetched) => {
+            let row = parse_release(key, &fetched.body).map_err(|e| format!("release: {e}"))?;
+            Ok((row, fetched.remaining))
+        }
         Err(GetError::Status { status: 404, .. }) => latest_tag_or_missing(cache, token, key, owner, repo),
         Err(err) => Err(err.to_string()),
     }
@@ -77,17 +82,18 @@ fn latest_tag_or_missing(
     key: &str,
     owner: &str,
     repo: &str,
-) -> Result<Row, String> {
+) -> Result<(Row, Option<u32>), String> {
     let url = format!("https://api.github.com/repos/{owner}/{repo}/tags?per_page=1");
     match get(&agent(), cache, &url, &gh_headers(token)) {
         Ok(fetched) => {
             let tags = parse_tags(&fetched.body).map_err(|e| format!("tags: {e}"))?;
-            match tags.first() {
-                Some(tag) => Ok(tag_row(key, owner, repo, tag)),
-                None => Ok(missing_release(key, owner, repo)),
-            }
+            let row = match tags.first() {
+                Some(tag) => tag_row(key, owner, repo, tag),
+                None => missing_release(key, owner, repo),
+            };
+            Ok((row, fetched.remaining))
         }
-        Err(GetError::Status { status: 404, .. }) => Ok(missing_release(key, owner, repo)),
+        Err(GetError::Status { status: 404, .. }) => Ok((missing_release(key, owner, repo), None)),
         Err(err) => Err(err.to_string()),
     }
 }
