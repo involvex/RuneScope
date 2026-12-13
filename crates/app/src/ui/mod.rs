@@ -6,7 +6,6 @@ mod settings;
 use rune::{El, ScrollSpec, Spring, TextStyle, col, el, row, text};
 use rune_kit::{Button, Kit};
 
-use crate::jobs::Job;
 use crate::model::{Kind, PRESETS, Row, SortMode, SourceFilter, github_sort_param};
 use crate::State;
 
@@ -65,8 +64,12 @@ fn source_chip(k: &Kit, label: &str, key: &str, selected: bool, filter: SourceFi
         .fill(if selected { k.c.layer_02 } else { k.c.bg_base })
         .border(1.0, if selected { k.c.border_focus } else { k.c.border_muted })
         .on_press(move |s: &mut State| {
+            let changed = s.source != filter;
             s.source = filter;
             s.persist_prefs();
+            if changed && s.nav == 0 {
+                s.request_discover();
+            }
         })
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
 }
@@ -86,17 +89,7 @@ fn sort_chip(k: &Kit, label: &str, key: &str, selected: bool, mode: SortMode) ->
             s.sort = mode;
             s.persist_prefs();
             if prev != next && s.nav == 0 {
-                let token_field = s.token.text.clone();
-                s.status = "Fetching…".into();
-                s.jobs.request(
-                    Job::Discover {
-                        preset: s.preset,
-                        query: s.query.text.clone(),
-                        token_field,
-                        sort: s.sort,
-                    },
-                    crate::jobs::run,
-                );
+                s.request_discover();
             }
         })
         .child(text(label).font(if selected { FONT_UI_SEMIBOLD } else { FONT_UI }).color(k.c.text_base))
@@ -123,7 +116,7 @@ pub fn discover(s: &State, k: &Kit) -> El {
         .h_full()
         .gap(12.0)
         .child(text("Discover").font(FONT_MD).color(k.c.text_base))
-        .child(text("GitHub sort follows the chip. npm search stays relevance-ranked; Name sorts locally.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("Source chips skip the other registry. GitHub sort follows the chip; npm stays relevance-ranked; Name sorts locally.").font(FONT_UI).color(k.c.text_muted))
         .child(chips)
         .child(filters)
         .child(row_list(s, k, true))
