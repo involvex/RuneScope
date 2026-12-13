@@ -139,7 +139,7 @@ pub fn watchlist(s: &State, k: &Kit) -> El {
         .h_full()
         .gap(12.0)
         .child(text("Watchlist").font(FONT_MD).color(k.c.text_base))
-        .child(text("Refresh loads GitHub releases and npm dist-tags. A repo with only tags says so.").font(FONT_UI).color(k.c.text_muted))
+        .child(text("Refresh loads GitHub releases and npm dist-tags. A repo with only tags shows the latest tag.").font(FONT_UI).color(k.c.text_muted))
         .child(filters)
         .child(row_list(s, k, false))
 }
