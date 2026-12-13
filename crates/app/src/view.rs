@@ -13,6 +13,19 @@ fn titlebar_h() -> f32 {
     if cfg!(any(target_os = "macos", target_os = "windows")) { TITLEBAR_H } else { 0.0 }
 }
 
+fn refresh_button(k: &rune_kit::Kit) -> El {
+    Button::new("Refresh")
+        .on_press(|s: &mut State| {
+            if s.nav == 1 {
+                s.request_watch_refresh();
+            } else {
+                s.request_discover();
+            }
+        })
+        .build(k)
+        .key("refresh")
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = crate::theme::kit();
     let [top, right, bottom, left] = cx.safe_area();
@@ -23,36 +36,40 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 
     let title_strip = el().key("titlebar").w_full().h(titlebar_h()).fill(k.c.bg_deep);
 
-    let search = text_input(&s.query, FONT_UI)
-        .key("search")
-        .single_line()
-        .w(if compact { 140.0 } else { 220.0 })
-        .h(32.0)
-        .on_edit(|s: &mut State| &mut s.query);
-
-    let toolbar = row()
-        .key("toolbar")
-        .w_full()
-        .h(TOOLBAR_H)
-        .px(12.0)
-        .gap(8.0)
-        .center_y()
-        .fill(k.c.bg_deep)
-        .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
-        .child(search)
-        .child(spacer())
-        .child(
-            Button::new("Refresh")
-                .on_press(|s: &mut State| {
-                    if s.nav == 1 {
-                        s.request_watch_refresh();
-                    } else {
-                        s.request_discover();
-                    }
-                })
-                .build(&k)
-                .key("refresh"),
-        );
+    let toolbar = if compact {
+        row()
+            .key("toolbar")
+            .w_full()
+            .h(TOOLBAR_H)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .fill(k.c.bg_deep)
+            .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
+            .child(spacer())
+            .child(refresh_button(&k))
+    } else {
+        row()
+            .key("toolbar")
+            .w_full()
+            .h(TOOLBAR_H)
+            .px(12.0)
+            .gap(8.0)
+            .center_y()
+            .fill(k.c.bg_deep)
+            .child(text(crate::TITLE).font(FONT_MD).color(k.c.text_base))
+            .child(
+                text_input(&s.query, FONT_UI)
+                    .key("search")
+                    .single_line()
+                    .placeholder("Search repos or packages", k.c.text_faint)
+                    .w(220.0)
+                    .h(32.0)
+                    .on_edit(|s: &mut State| &mut s.query),
+            )
+            .child(spacer())
+            .child(refresh_button(&k))
+    };
 
     let hairline = el().w_full().h(1.0).fill(k.c.border_muted);
 
@@ -77,10 +94,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(ui::tab(&k, "Watchlist", "nav-watch", s.nav == 1, 1))
         .child(ui::tab(&k, "Settings", "nav-settings", s.nav == 2, 2));
 
+    let compact_search = row()
+        .key("compact-search")
+        .w_full()
+        .px(12.0)
+        .pb(8.0)
+        .child(
+            text_input(&s.query, FONT_UI)
+                .key("search")
+                .single_line()
+                .placeholder("Search repos or packages", k.c.text_faint)
+                .w_full()
+                .h(36.0)
+                .px(10.0)
+                .radius(ui::RADIUS)
+                .border(1.0, k.c.border_muted)
+                .on_edit(|s: &mut State| &mut s.query),
+        );
+
     let screen = match s.nav {
-        1 => ui::watchlist(s, &k),
+        1 => ui::watchlist(s, &k, compact),
         2 => ui::settings(s, &k),
-        _ => ui::discover(s, &k),
+        _ => ui::discover(s, &k, compact),
     };
 
     let content = if compact && s.show_detail && s.nav != 2 {
@@ -104,6 +139,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .grow(1.0)
             .min_h(0.0)
             .child(compact_nav)
+            .child(compact_search)
             .child(content)
     } else {
         row()

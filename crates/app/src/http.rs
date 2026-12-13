@@ -23,12 +23,17 @@ pub struct Fetched {
     pub remaining: Option<u32>,
 }
 
-/// Status-bar fragment when GitHub reported remaining request budget.
+/// Show remaining budget in the status bar only when it is this low or lower.
+const QUOTA_STATUS_MAX: u32 = 20;
+
+/// Status-bar fragment when GitHub reported a tight remaining request budget.
 pub fn github_quota_note(remaining: Option<u32>) -> Option<String> {
-    remaining.map(|n| format!("{n} GitHub left"))
+    remaining
+        .filter(|&n| n <= QUOTA_STATUS_MAX)
+        .map(|n| format!("{n} GitHub left"))
 }
 
-/// Append ` · N GitHub left` when `remaining` is present.
+/// Append ` · N GitHub left` when remaining is present and at or below [`QUOTA_STATUS_MAX`].
 pub fn with_github_quota(base: String, remaining: Option<u32>) -> String {
     match github_quota_note(remaining) {
         Some(note) if base.is_empty() => note,
@@ -404,10 +409,14 @@ mod tests {
     fn github_quota_note_formats_remaining() {
         assert_eq!(github_quota_note(None), None);
         assert_eq!(github_quota_note(Some(0)).as_deref(), Some("0 GitHub left"));
-        assert_eq!(github_quota_note(Some(29)).as_deref(), Some("29 GitHub left"));
+        assert_eq!(github_quota_note(Some(20)).as_deref(), Some("20 GitHub left"));
+        assert_eq!(github_quota_note(Some(9)).as_deref(), Some("9 GitHub left"));
+        assert_eq!(github_quota_note(Some(21)), None);
+        assert_eq!(github_quota_note(Some(29)), None);
+        assert_eq!(with_github_quota("20 repos".into(), Some(28)), "20 repos");
         assert_eq!(
-            with_github_quota("20 repos".into(), Some(28)),
-            "20 repos · 28 GitHub left"
+            with_github_quota("20 repos".into(), Some(9)),
+            "20 repos · 9 GitHub left"
         );
         assert_eq!(with_github_quota("Refreshed 3".into(), None), "Refreshed 3");
         assert_eq!(with_github_quota(String::new(), Some(1)), "1 GitHub left");

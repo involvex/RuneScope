@@ -630,6 +630,19 @@ mod tests {
     }
 
     #[test]
+    fn touch_shell_search_under_nav_and_wasm_preset() {
+        let mut rt = Runtime::new(State::default(), view::view, (390.0, 844.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        rt.set_touch_controls(true);
+        rt.frame(0.0);
+        let (_, nav_y) = rt.find("compact-nav").expect("compact-nav");
+        let (_, search_y) = rt.find("search").expect("search under nav");
+        assert!(search_y > nav_y, "search should sit below compact-nav ({search_y} vs {nav_y})");
+        assert!(rt.find("preset-7").is_some(), "Wasm preset stays in the tree for horizontal scroll");
+        assert!(rt.find("presets").is_some());
+    }
+
+    #[test]
     fn nav_opens_settings() {
         let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
         rt.frame(0.0);
