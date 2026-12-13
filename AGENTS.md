@@ -28,11 +28,11 @@
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 - npm `/-/v1/search` is relevance, not “fresh publishes”. GitHub `/releases/latest` is 404 when a repo only has tags; watch refresh then hits `/tags?per_page=1`.
-- Network work runs on `Latest` workers (`ureq` + rustls). Never block the UI thread. Discover/boot, Watch, Detail, and token each use their own `Latest` slot (`jobs::Jobs`).
+- Network work runs on `Latest` workers (`ureq` + rustls). Never block the UI thread. Discover/boot, Watch, Detail, and token each use their own `Latest` slot (`jobs::Jobs`). The HTTP ETag cache is one mutex-shared map per `cache.json` path so parallel slots do not clobber saves.
 
 ## Current work
 
-- Root Access theme, source/sort/activity/preset chips (Discover refetches), prefs persist including toolbar query as you type; Boot queues Discover and Watchlist refresh in parallel when online (skips when clearly offline, retries once on reconnect); status shows GitHub rate-limit remaining; adaptive caret launcher via xtask; Kotlin host list stays in sync with the Rune pin.
+- Root Access theme, source/sort/activity/preset chips (Discover refetches), prefs persist including toolbar query as you type; Boot queues Discover and Watchlist refresh in parallel when online (skips when clearly offline, retries once on reconnect); shared locked ETag cache across job slots; status shows GitHub rate-limit remaining; adaptive caret launcher via xtask; Kotlin host list stays in sync with the Rune pin.
 
 ## Skills
 

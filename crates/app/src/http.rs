@@ -1,8 +1,10 @@
 //! Blocking GET with an ETag cache. Runs on a `Latest` worker, never on the UI thread.
+//! Parallel Discover / Watch / Detail jobs share one in-memory map per cache path (mutex).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -62,35 +64,107 @@ struct Entry {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Cache {
+struct CacheData {
     entries: BTreeMap<String, Entry>,
 }
 
-impl Cache {
-    pub fn load(path: &Path) -> Self {
-        let Ok(text) = std::fs::read_to_string(path) else { return Self::default() };
+impl CacheData {
+    fn load_file(path: &Path) -> Self {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
         serde_json::from_str(&text).unwrap_or_default()
     }
 
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let text = serde_json::to_string(self).map_err(|e| e.to_string())?;
-        std::fs::write(path, text).map_err(|e| e.to_string())
-    }
-
     fn remember(&mut self, url: &str, etag: Option<String>, body: String) {
-        let Some(etag) = etag.filter(|e| !e.is_empty()) else { return };
-        self.entries.insert(url.to_string(), Entry { etag, body, fetched_at: now_secs() });
+        let Some(etag) = etag.filter(|e| !e.is_empty()) else {
+            return;
+        };
+        self.entries.insert(
+            url.to_string(),
+            Entry {
+                etag,
+                body,
+                fetched_at: now_secs(),
+            },
+        );
         while self.entries.len() > MAX_ENTRIES {
-            let oldest = self.entries.iter().min_by_key(|(_, e)| e.fetched_at).map(|(k, _)| k.clone());
+            let oldest = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.fetched_at)
+                .map(|(k, _)| k.clone());
             if let Some(key) = oldest {
                 self.entries.remove(&key);
             } else {
                 break;
             }
         }
+    }
+}
+
+fn registry() -> &'static Mutex<HashMap<PathBuf, Arc<Mutex<CacheData>>>> {
+    static REGISTRY: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<CacheData>>>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Shared ETag body cache. `load(path)` returns handles that share one mutex-guarded map per path
+/// so parallel job slots cannot clobber each other's entries on save.
+#[derive(Clone, Debug)]
+pub struct Cache {
+    data: Arc<Mutex<CacheData>>,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            data: Arc::new(Mutex::new(CacheData::default())),
+        }
+    }
+}
+
+impl Cache {
+    /// Load (or join) the process-wide cache for `path`.
+    pub fn load(path: &Path) -> Self {
+        let key = path.to_path_buf();
+        let mut map = registry().lock().expect("cache registry");
+        let data = map
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(CacheData::load_file(path))))
+            .clone();
+        Self { data }
+    }
+
+    /// Persist under the cache mutex so a concurrent `remember` cannot be lost to a stale write.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let guard = self.data.lock().expect("cache");
+        let text = serde_json::to_string(&*guard).map_err(|e| e.to_string())?;
+        std::fs::write(path, text).map_err(|e| e.to_string())
+    }
+
+    fn etag(&self, url: &str) -> Option<String> {
+        self.data
+            .lock()
+            .expect("cache")
+            .entries
+            .get(url)
+            .map(|e| e.etag.clone())
+    }
+
+    fn remember(&self, url: &str, etag: Option<String>, body: String) {
+        self.data.lock().expect("cache").remember(url, etag, body);
+    }
+
+    fn cached_body(&self, url: &str) -> Option<String> {
+        self.data
+            .lock()
+            .expect("cache")
+            .entries
+            .get(url)
+            .map(|e| e.body.clone())
     }
 }
 
@@ -111,8 +185,8 @@ pub fn get(
     for (name, value) in headers {
         req = req.set(name, value);
     }
-    if let Some(entry) = cache.entries.get(url) {
-        req = req.set("If-None-Match", &entry.etag);
+    if let Some(etag) = cache.etag(url) {
+        req = req.set("If-None-Match", &etag);
     }
     match req.call() {
         Ok(resp) => finish(cache, url, resp),
@@ -129,7 +203,7 @@ pub fn get(
     }
 }
 
-fn finish(cache: &mut Cache, url: &str, resp: ureq::Response) -> Result<Fetched, GetError> {
+fn finish(cache: &Cache, url: &str, resp: ureq::Response) -> Result<Fetched, GetError> {
     let status = resp.status();
     let remaining = remaining_of(&resp);
     let etag = resp.header("etag").map(str::to_string);
@@ -138,12 +212,17 @@ fn finish(cache: &mut Cache, url: &str, resp: ureq::Response) -> Result<Fetched,
     }
     let body = read_limited(resp)?;
     cache.remember(url, etag, body.clone());
-    Ok(Fetched { status, body, from_cache: false, remaining })
+    Ok(Fetched {
+        status,
+        body,
+        from_cache: false,
+        remaining,
+    })
 }
 
 /// Reuse the ETag-cached body. Does not rewrite the cache entry.
 fn not_modified(cache: &Cache, url: &str, remaining: Option<u32>) -> Result<Fetched, GetError> {
-    let Some(entry) = cache.entries.get(url) else {
+    let Some(body) = cache.cached_body(url) else {
         return Err(GetError::Status {
             status: 304,
             message: "not modified, nothing cached".into(),
@@ -151,7 +230,7 @@ fn not_modified(cache: &Cache, url: &str, remaining: Option<u32>) -> Result<Fetc
     };
     Ok(Fetched {
         status: 304,
-        body: entry.body.clone(),
+        body,
         from_cache: true,
         remaining,
     })
@@ -196,7 +275,9 @@ fn read_limited(resp: ureq::Response) -> Result<String, GetError> {
 
 fn api_message(body: &str) -> String {
     #[derive(Deserialize)]
-    struct Msg { message: Option<String> }
+    struct Msg {
+        message: Option<String>,
+    }
     serde_json::from_str::<Msg>(body)
         .ok()
         .and_then(|m| m.message)
@@ -205,7 +286,10 @@ fn api_message(body: &str) -> String {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -218,24 +302,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("cache.json");
-        let mut cache = Cache::default();
+        // Private (non-registry) cache for a clean round-trip of the on-disk format.
+        let cache = Cache::default();
         cache.remember("https://example.test/a", Some("\"abc\"".into()), "body".into());
         cache.save(&path).unwrap();
-        let loaded = Cache::load(&path);
+        // Bypass registry: read file into a fresh private cache and compare.
+        let loaded = CacheData::load_file(&path);
         assert_eq!(loaded.entries["https://example.test/a"].body, "body");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
+    fn shared_load_merges_parallel_worker_entries() {
+        let dir = std::env::temp_dir().join(format!(
+            "runescope-cache-shared-{}-{}",
+            std::process::id(),
+            now_secs()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cache.json");
+
+        let a = Cache::load(&path);
+        let b = Cache::load(&path);
+        a.remember("https://example.test/a", Some("\"a\"".into()), "body-a".into());
+        b.remember("https://example.test/b", Some("\"b\"".into()), "body-b".into());
+        // Stale private snapshot would drop B; shared map keeps both.
+        a.save(&path).unwrap();
+
+        let on_disk = CacheData::load_file(&path);
+        assert_eq!(on_disk.entries["https://example.test/a"].body, "body-a");
+        assert_eq!(on_disk.entries["https://example.test/b"].body, "body-b");
+        assert_eq!(b.cached_body("https://example.test/a").as_deref(), Some("body-a"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn not_modified_returns_cached_body() {
-        let mut cache = Cache::default();
-        cache.remember("https://example.test/a", Some("\"etag\"".into()), "cached-body".into());
+        let cache = Cache::default();
+        cache.remember(
+            "https://example.test/a",
+            Some("\"etag\"".into()),
+            "cached-body".into(),
+        );
         let fetched = not_modified(&cache, "https://example.test/a", Some(5)).unwrap();
         assert_eq!(fetched.status, 304);
         assert!(fetched.from_cache);
         assert_eq!(fetched.body, "cached-body");
         assert_eq!(fetched.remaining, Some(5));
-        assert_eq!(cache.entries["https://example.test/a"].body, "cached-body");
+        assert_eq!(
+            cache.cached_body("https://example.test/a").as_deref(),
+            Some("cached-body")
+        );
     }
 
     #[test]
@@ -286,7 +405,10 @@ mod tests {
         assert_eq!(github_quota_note(None), None);
         assert_eq!(github_quota_note(Some(0)).as_deref(), Some("0 GitHub left"));
         assert_eq!(github_quota_note(Some(29)).as_deref(), Some("29 GitHub left"));
-        assert_eq!(with_github_quota("20 repos".into(), Some(28)), "20 repos · 28 GitHub left");
+        assert_eq!(
+            with_github_quota("20 repos".into(), Some(28)),
+            "20 repos · 28 GitHub left"
+        );
         assert_eq!(with_github_quota("Refreshed 3".into(), None), "Refreshed 3");
         assert_eq!(with_github_quota(String::new(), Some(1)), "1 GitHub left");
     }
