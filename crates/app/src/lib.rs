@@ -36,6 +36,8 @@ pub struct State {
     /// True only when the host reports a clear offline path (`NetworkStatus::is_offline`).
     /// `UNKNOWN` stays optimistic online, matching Rune's default.
     pub network_offline: bool,
+    /// Boot skipped Discover/Watch because the host was offline; clear after one reconnect retry.
+    pub boot_fetch_deferred: bool,
     /// Multi-slot `Latest` queue (Discover/boot, Watch, Detail, token).
     pub jobs: jobs::Jobs,
 }
@@ -59,6 +61,7 @@ impl Default for State {
             show_detail: false,
             booted: false,
             network_offline: false,
+            boot_fetch_deferred: false,
             jobs: jobs::Jobs::default(),
         }
     }
@@ -140,7 +143,8 @@ pub fn desktop_spec() -> AppSpec<State> {
     app_spec((1100.0, 720.0))
 }
 
-/// Spec plus network hook so Boot can skip Discover/Watch when clearly offline.
+/// Spec plus network hook so Boot can skip Discover/Watch when clearly offline,
+/// then auto-retry once when connectivity returns.
 pub fn app(size: (f32, f32)) -> App<State> {
     App::new(app_spec(size)).on_network_change(on_network_change)
 }
@@ -149,8 +153,26 @@ pub fn desktop_app() -> App<State> {
     app((1100.0, 720.0))
 }
 
-fn on_network_change(s: &mut State, status: NetworkStatus, _: &mut Tx) {
-    s.network_offline = status.is_offline();
+fn on_network_change(s: &mut State, status: NetworkStatus, tx: &mut Tx) {
+    let offline = status.is_offline();
+    let was_offline = s.network_offline;
+    s.network_offline = offline;
+    if was_offline && !offline {
+        retry_deferred_boot_fetch(s, tx);
+    }
+}
+
+/// Queue the Discover/Watch Boot would have run, once, after an offline skip.
+fn retry_deferred_boot_fetch(s: &mut State, tx: &mut Tx) {
+    if !s.boot_fetch_deferred {
+        return;
+    }
+    s.boot_fetch_deferred = false;
+    s.request_discover();
+    if !s.watch.is_empty() {
+        s.request_watch_refresh();
+    }
+    tx.instant();
 }
 
 fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
@@ -439,6 +461,7 @@ mod tests {
         assert!(!state.jobs.discover_pending(), "offline Boot skips Discover");
         assert!(!state.jobs.watch_pending(), "offline Boot skips Watch refresh");
         assert!(!state.jobs.is_pending());
+        assert!(state.boot_fetch_deferred, "offline Boot defers fetch until reconnect");
         assert!(state.status.contains("Offline"), "status explains the skip: {}", state.status);
     }
 
@@ -457,6 +480,74 @@ mod tests {
         // UNKNOWN stays optimistic online (not "clearly offline").
         on_network_change(&mut state, NetworkStatus::UNKNOWN, &mut Tx::default());
         assert!(!state.network_offline);
+    }
+
+    #[test]
+    fn reconnect_retries_deferred_boot_discover_and_watch() {
+        use jobs::Outcome;
+        use model::{ActivityWindow, Kind, Row, SortMode, SourceFilter};
+        use store::Prefs;
+        let watched = Row {
+            kind: Kind::Github,
+            key: "gh:a/b".into(),
+            title: "a/b".into(),
+            meta: String::new(),
+            body: String::new(),
+            url: String::new(),
+            stars: 1,
+            date: "2026-01-01".into(),
+        };
+        let mut state = State::default();
+        state.network_offline = true;
+        jobs::apply(
+            &mut state,
+            Outcome::Boot {
+                watch: vec![watched],
+                token_saved: false,
+                prefs: Prefs {
+                    source: SourceFilter::All,
+                    sort: SortMode::Updated,
+                    activity: ActivityWindow::Days14,
+                    preset: 0,
+                    query: "rune".into(),
+                },
+            },
+        );
+        assert!(state.boot_fetch_deferred);
+        assert!(!state.jobs.is_pending());
+
+        on_network_change(
+            &mut state,
+            NetworkStatus::online_with(rune::NetworkKind::Wifi),
+            &mut Tx::default(),
+        );
+        assert!(!state.network_offline);
+        assert!(!state.boot_fetch_deferred, "reconnect clears the deferral");
+        assert!(state.jobs.discover_pending(), "reconnect queues Discover");
+        assert!(state.jobs.watch_pending(), "reconnect queues Watch for bookmarks");
+        assert_eq!(state.status, "Fetching…");
+
+        // A second online event must not re-queue (deferral already spent).
+        on_network_change(
+            &mut state,
+            NetworkStatus::online_with(rune::NetworkKind::Cellular),
+            &mut Tx::default(),
+        );
+        // Still pending from the first retry; flag stays clear.
+        assert!(!state.boot_fetch_deferred);
+    }
+
+    #[test]
+    fn reconnect_without_deferred_boot_does_not_fetch() {
+        let mut state = State::default();
+        state.network_offline = true;
+        on_network_change(
+            &mut state,
+            NetworkStatus::online_with(rune::NetworkKind::Wifi),
+            &mut Tx::default(),
+        );
+        assert!(!state.network_offline);
+        assert!(!state.jobs.is_pending(), "no Boot deferral means no auto-fetch");
     }
 
     #[test]

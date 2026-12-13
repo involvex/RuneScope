@@ -32,7 +32,7 @@
 
 ## Current work
 
-- Root Access theme, source/sort/activity/preset chips (Discover refetches), prefs persist including toolbar query as you type; Boot queues Discover and Watchlist refresh in parallel when online (skips both when clearly offline); status shows GitHub rate-limit remaining; adaptive caret launcher via xtask; Kotlin host list stays in sync with the Rune pin.
+- Root Access theme, source/sort/activity/preset chips (Discover refetches), prefs persist including toolbar query as you type; Boot queues Discover and Watchlist refresh in parallel when online (skips when clearly offline, retries once on reconnect); status shows GitHub rate-limit remaining; adaptive caret launcher via xtask; Kotlin host list stays in sync with the Rune pin.
 
 ## Skills
 
