@@ -31,6 +31,8 @@ pub struct State {
     pub selected: Option<String>,
     pub show_detail: bool,
     pub booted: bool,
+    /// After Boot Discover lands, refresh a non-empty watchlist once (`Latest` is single-slot).
+    pub boot_refresh_watch: bool,
     pub jobs: Latest<jobs::Outcome>,
 }
 
@@ -51,6 +53,7 @@ impl Default for State {
             selected: None,
             show_detail: false,
             booted: false,
+            boot_refresh_watch: false,
             jobs: Latest::default(),
         }
     }
@@ -92,6 +95,20 @@ impl State {
                 sort: self.sort,
                 source: self.source,
                 activity: self.activity,
+            },
+            jobs::run,
+        );
+    }
+
+    /// Queue a Watchlist refresh for the current bookmarks (same path as toolbar Refresh).
+    pub fn request_watch_refresh(&mut self) {
+        self.boot_refresh_watch = false;
+        let token_field = self.token.text.clone();
+        self.status = "Fetching…".into();
+        self.jobs.request(
+            jobs::Job::RefreshWatch {
+                items: self.watch.clone(),
+                token_field,
             },
             jobs::run,
         );
@@ -289,8 +306,72 @@ mod tests {
         assert_eq!(state.sort, SortMode::Stars);
         assert_eq!(state.activity, ActivityWindow::Days30);
         assert_eq!(state.preset, 1);
+        assert!(!state.boot_refresh_watch, "empty watchlist skips boot Watch refresh");
         assert!(state.jobs.is_pending(), "Boot should queue Discover");
         assert_eq!(state.status, "Fetching…");
+    }
+
+    #[test]
+    fn boot_discover_then_queues_watch_refresh_when_watchlist_nonempty() {
+        use jobs::Outcome;
+        use model::{ActivityWindow, Kind, Row, SortMode, SourceFilter};
+        use store::Prefs;
+        let watched = Row {
+            kind: Kind::Github,
+            key: "gh:a/b".into(),
+            title: "a/b".into(),
+            meta: String::new(),
+            body: String::new(),
+            url: String::new(),
+            stars: 1,
+            date: "2026-01-01".into(),
+        };
+        let mut state = State::default();
+        jobs::apply(
+            &mut state,
+            Outcome::Boot {
+                watch: vec![watched.clone()],
+                token_saved: false,
+                prefs: Prefs {
+                    source: SourceFilter::All,
+                    sort: SortMode::Updated,
+                    activity: ActivityWindow::Days14,
+                    preset: 0,
+                    query: String::new(),
+                },
+            },
+        );
+        assert!(state.boot_refresh_watch);
+        assert_eq!(state.watch.len(), 1);
+        assert!(state.jobs.is_pending(), "Boot should queue Discover first");
+
+        // Discover lands; Latest can then take the deferred Watch refresh.
+        jobs::apply(
+            &mut state,
+            Outcome::Rows {
+                rows: vec![watched],
+                status: "1 GitHub".into(),
+            },
+        );
+        assert!(!state.boot_refresh_watch);
+        assert!(state.jobs.is_pending(), "non-empty watchlist should refresh after Discover");
+        assert_eq!(state.status, "Fetching…");
+    }
+
+    #[test]
+    fn discover_rows_do_not_queue_watch_refresh_without_boot_flag() {
+        use jobs::Outcome;
+        let mut state = State::default();
+        assert!(!state.boot_refresh_watch);
+        jobs::apply(
+            &mut state,
+            Outcome::Rows {
+                rows: Vec::new(),
+                status: "ok".into(),
+            },
+        );
+        assert!(!state.jobs.is_pending(), "manual/mid-session Discover stays alone");
+        assert_eq!(state.status, "ok");
     }
 
     #[test]

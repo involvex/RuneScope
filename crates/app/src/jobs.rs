@@ -209,6 +209,7 @@ fn detail(dir: &std::path::Path, row: Row, token_field: &str) -> Outcome {
 pub fn apply(state: &mut crate::State, outcome: Outcome) {
     match outcome {
         Outcome::Boot { watch, token_saved, prefs } => {
+            state.boot_refresh_watch = !watch.is_empty();
             state.watch = watch;
             state.token_saved = token_saved;
             state.source = prefs.source;
@@ -216,12 +217,16 @@ pub fn apply(state: &mut crate::State, outcome: Outcome) {
             state.activity = prefs.activity;
             state.preset = prefs.preset.min(PRESETS.len().saturating_sub(1));
             state.query = rune::TextEdit::new(prefs.query);
-            // Prefs are restored; fill Discover with the same chips Refresh would use.
+            // Prefs are restored; fill Discover first (`Latest` is single-slot).
+            // A non-empty watchlist refreshes after Discover lands (see Rows).
             state.request_discover();
         }
         Outcome::Rows { rows, status } => {
             state.rows = rows;
             state.status = status;
+            if state.boot_refresh_watch {
+                state.request_watch_refresh();
+            }
         }
         Outcome::Watch { watch, status } => {
             state.watch = watch;
