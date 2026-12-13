@@ -42,7 +42,7 @@ cargo xtask android --abi arm64-v8a
 
 Then run the printed `adb install` / `am start` commands yourself.
 
-The manifest keeps `RuneActivity` (`singleTask`, `adjustNothing`), `dev.rune.lib_name`, `RuneClipboardProvider`, and `INTERNET`.
+The xtask lists every `dev.rune` `.kt` file at the pinned Rune revision (GitHub contents API, with a local fallback list), caches them under `$CARGO_TARGET_DIR/android-host/<rev>/`, and compiles the full set into the APK. The manifest keeps `RuneActivity` (`singleTask`, `adjustNothing`), `dev.rune.lib_name`, `RuneClipboardProvider`, and `INTERNET`.
 
 ## Verify
 

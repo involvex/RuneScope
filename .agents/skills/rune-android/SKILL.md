@@ -31,6 +31,6 @@ cargo xtask android --abi arm64-v8a
 # or --abi x86_64
 ```
 
-The xtask fetches the pinned revision's Kotlin host (`dev.rune.*`); do not vendor `.kt` files into the app.
+The xtask discovers every `dev.rune` `.kt` at the pinned revision (contents API + fallback list) and compiles them; do not vendor `.kt` files into the app.
 
 Prints `adb install` / `am start` lines. Do **not** run adb install or launch — the developer runs those on their device.

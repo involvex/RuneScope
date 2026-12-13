@@ -24,7 +24,7 @@
 
 ## Gotchas
 
-- Do not vendor Rune Kotlin sources; xtask fetches them for the pinned rev.
+- Do not vendor Rune Kotlin sources; xtask discovers and fetches every `dev.rune` `.kt` for the pinned rev (fallback list in `xtask` if the contents API fails).
 - Do not run `adb install` / `am start` from agents; print the commands instead.
 - Project skill `rune-ui` is the native UI skill; it is not the personal OpenCode ui-outline skill.
 - npm `/-/v1/search` is relevance, not “fresh publishes”. GitHub `/releases/latest` is 404 when a repo only has tags; watch refresh then hits `/tags?per_page=1`.
@@ -32,7 +32,7 @@
 
 ## Current work
 
-- Root Access theme, source/sort chips, adaptive caret launcher icon via xtask `aapt2 compile` + link flats.
+- Root Access theme, source/sort chips, adaptive caret launcher icon via xtask `aapt2 compile` + link flats; Kotlin host list stays in sync with the Rune pin.
 
 ## Skills
 
