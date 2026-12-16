@@ -669,6 +669,18 @@ mod tests {
     }
 
     #[test]
+    fn empty_discover_offers_refresh_and_it_fetches() {
+        let mut rt = Runtime::new(State::default(), view::view, (1100.0, 720.0), Env::new(true, 2.0));
+        rt.frame(0.0);
+        let (x, y) = rt.find("empty-refresh").expect("idle empty Discover offers Refresh");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.jobs.is_pending(), "empty-state Refresh queues Discover");
+        assert_eq!(rt.state.status, "Fetching…");
+    }
+
+    #[test]
     fn watchlist_unwatch_removes_item() {
         use model::{Kind, Row};
         let mut state = State::default();
